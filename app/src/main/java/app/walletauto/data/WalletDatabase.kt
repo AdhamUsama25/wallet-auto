@@ -5,6 +5,7 @@ import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -18,6 +19,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.math.BigDecimal
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 
 @Database(
@@ -66,6 +68,19 @@ interface WalletDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM sender WHERE address = :address AND enabled)")
     suspend fun isChosenSender(address: String): Boolean
+
+    @Query("SELECT * FROM sender ORDER BY address")
+    fun senders(): Flow<List<Sender>>
+
+    /** Keeps the existing row, so a second tap neither fails nor resets the sender. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun chooseSender(sender: Sender)
+
+    @Query("UPDATE sender SET enabled = :enabled WHERE address = :address")
+    suspend fun enableSender(address: String, enabled: Boolean)
+
+    @Query("DELETE FROM sender WHERE address = :address")
+    suspend fun removeSender(address: String)
 
     /** Whether any of [hashes] belongs to a current card or a deleted one. */
     @Query(

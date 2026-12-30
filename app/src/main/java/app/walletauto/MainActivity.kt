@@ -20,8 +20,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                NavHost(rememberNavController(), startDestination = "main") {
-                    composable("main") { MainScreen() }
+                val navigation = rememberNavController()
+                NavHost(navigation, startDestination = "main") {
+                    composable("main") { MainScreen(navigation::navigate) }
+                    composable("permissions") {
+                        TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
+                    }
+                    composable("senders") {
+                        TitledScreen(R.string.senders_title, navigation::popBackStack) { SendersScreen(it) }
+                    }
                 }
             }
         }

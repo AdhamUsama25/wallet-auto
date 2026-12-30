@@ -2,4 +2,31 @@
 <resources>
     <string name="app_name">Wallet Auto</string>
     <string name="main_empty">No cards to review</string>
+    <string name="back">Back</string>
+
+    <string name="permissions_title">Permissions</string>
+    <string name="permission_granted">Allowed</string>
+    <string name="permission_not_granted">Not allowed</string>
+    <string name="permission_allow">Allow</string>
+    <string name="permission_sms">Messages</string>
+    <string name="permission_sms_why">Reads the messages of the bank senders you choose and turns them into cards. Messages from anyone else are ignored and never stored.</string>
+    <string name="permission_sms_refused">Without this permission the app cannot see bank messages, so it makes no cards.</string>
+    <string name="permission_sms_steps">If Android no longer asks:\n1. Open app info with the button below.\n2. Tap Permissions, then SMS, and allow it.</string>
+    <string name="permission_sms_steps_restricted">If Android no longer asks, or says the setting is restricted:\n1. Open app info with the button below.\n2. Open the three-dot menu at the top and tap Allow restricted settings. If it is not there, skip this step.\n3. Tap Permissions, then SMS, and allow it.</string>
+    <string name="permission_open_app_info">Open app info</string>
+    <string name="permission_notifications">Notifications</string>
+    <string name="permission_notifications_why">Tells you when a new card is ready to review.</string>
+    <string name="permission_notifications_refused">Without this permission, cards are still made but nothing tells you about them until you open the app.</string>
+    <string name="permission_open_notification_settings">Open notification settings</string>
+
+    <string name="senders_title">Senders</string>
+    <string name="senders_why">Choose the senders your bank uses. Only their messages become cards, and only the addresses you choose are saved.</string>
+    <string name="senders_chosen">Chosen</string>
+    <string name="senders_found">Found in your inbox</string>
+    <string name="senders_none">There are no other senders in your inbox.</string>
+    <string name="senders_need_permission">Allow Messages in Permissions to see the senders in your inbox.</string>
+    <string name="sender_choose">Choose</string>
+    <string name="sender_remove">Remove</string>
+    <string name="sender_enable">Use messages from %s</string>
+    <string name="sender_disabled">Off, messages are ignored</string>
 </resources>

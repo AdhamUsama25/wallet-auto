@@ -2,4 +2,31 @@
 <resources>
     <string name="app_name">Wallet Auto</string>
     <string name="main_empty">لا توجد بطاقات للمراجعة</string>
+    <string name="back">رجوع</string>
+
+    <string name="permissions_title">الأذونات</string>
+    <string name="permission_granted">مسموح</string>
+    <string name="permission_not_granted">غير مسموح</string>
+    <string name="permission_allow">السماح</string>
+    <string name="permission_sms">الرسائل</string>
+    <string name="permission_sms_why">يقرأ التطبيق رسائل مرسلي البنك الذين تختارهم ويحولها إلى بطاقات. أما رسائل غيرهم فيتجاهلها ولا يحفظها أبدًا.</string>
+    <string name="permission_sms_refused">بدون هذا الإذن لا يرى التطبيق رسائل البنك، فلا ينشئ أي بطاقة.</string>
+    <string name="permission_sms_steps">إذا لم يعد أندرويد يسألك:\n1. افتح معلومات التطبيق من الزر أدناه.\n2. اضغط الأذونات، ثم الرسائل القصيرة، واسمح بها.</string>
+    <string name="permission_sms_steps_restricted">إذا لم يعد أندرويد يسألك، أو قال إن الإعداد محظور:\n1. افتح معلومات التطبيق من الزر أدناه.\n2. افتح قائمة النقاط الثلاث في الأعلى واضغط السماح بالإعدادات المحظورة. إذا لم تجدها فتجاوز هذه الخطوة.\n3. اضغط الأذونات، ثم الرسائل القصيرة، واسمح بها.</string>
+    <string name="permission_open_app_info">فتح معلومات التطبيق</string>
+    <string name="permission_notifications">الإشعارات</string>
+    <string name="permission_notifications_why">تنبهك عندما تكون بطاقة جديدة جاهزة للمراجعة.</string>
+    <string name="permission_notifications_refused">بدون هذا الإذن تُنشأ البطاقات، لكن لا ينبهك شيء إليها حتى تفتح التطبيق.</string>
+    <string name="permission_open_notification_settings">فتح إعدادات الإشعارات</string>
+
+    <string name="senders_title">المرسلون</string>
+    <string name="senders_why">اختر المرسلين الذين يستخدمهم بنكك. رسائلهم فقط تتحول إلى بطاقات، ولا يُحفظ إلا العناوين التي تختارها.</string>
+    <string name="senders_chosen">المختارون</string>
+    <string name="senders_found">الموجودون في صندوق الوارد</string>
+    <string name="senders_none">لا يوجد مرسلون آخرون في صندوق الوارد.</string>
+    <string name="senders_need_permission">اسمح بالرسائل من شاشة الأذونات لترى المرسلين في صندوق الوارد.</string>
+    <string name="sender_choose">اختيار</string>
+    <string name="sender_remove">إزالة</string>
+    <string name="sender_enable">استخدام رسائل %s</string>
+    <string name="sender_disabled">متوقف، يتم تجاهل رسائله</string>
 </resources>
