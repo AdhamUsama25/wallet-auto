@@ -13,9 +13,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import dagger.hilt.android.AndroidEntryPoint
 
 private const val CARD_TO_SHOW = "cardToShow"
@@ -40,6 +42,11 @@ class MainActivity : ComponentActivity() {
                 }
                 NavHost(navigation, startDestination = "review") {
                     composable("review") { ReviewScreen(navigation::navigate, cardToShow, { cardToShow = null }) }
+                    composable("edit/{cardId}", listOf(navArgument("cardId") { type = NavType.LongType })) {
+                        // Not popBackStack(): a second tap would close the review screen too.
+                        val close: () -> Unit = { navigation.popBackStack("review", inclusive = false) }
+                        TitledScreen(R.string.edit_title, close) { EditCardScreen(close, it) }
+                    }
                     composable("permissions") {
                         TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
                     }

@@ -1,0 +1,314 @@
+package app.walletauto
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.SavedStateHandle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.walletauto.data.CacheKind
+import app.walletauto.data.CardField
+import app.walletauto.data.CardStatus
+import app.walletauto.data.ReviewCard
+import app.walletauto.data.SmsMessage
+import app.walletauto.data.TransactionType
+import app.walletauto.data.WalletCacheItem
+import app.walletauto.data.WalletDatabase
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val NAME = "edit-test.db"
+private const val SENT = 1_798_000_000_000
+private const val BODY = "Original bank text"
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class EditCardScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+    private val restoration = StateRestorationTester(rule)
+
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var db: WalletDatabase
+    private var cardId = 0L
+    private var closed by mutableStateOf(true)
+
+    @Before
+    fun open() {
+        context.deleteDatabase(NAME)
+        db = WalletDatabase.open(context, NAME)
+        runBlocking {
+            db.dao().replaceWalletCache(
+                listOf(
+                    WalletCacheItem(CacheKind.ACCOUNT, "a1", "Everyday", "EGP"),
+                    WalletCacheItem(CacheKind.ACCOUNT, "a2", "Closed", archived = true),
+                    WalletCacheItem(CacheKind.CATEGORY, "c1", "Food"),
+                    WalletCacheItem(CacheKind.LABEL, "l1", "Home"),
+                    WalletCacheItem(CacheKind.LABEL, "l2", "Work"),
+                ),
+            )
+        }
+    }
+
+    @After
+    fun close() {
+        db.close()
+        context.deleteDatabase(NAME)
+    }
+
+    @Test
+    fun everyFieldSavesAndIsShownAgain() {
+        val before = show()
+        type(R.string.edit_amount, "75.5")
+        pick(R.string.type_cc_purchase, R.string.type_ipn_in)
+        type(R.string.edit_sender, "Someone")
+        choose(R.string.card_account, "Everyday")
+        choose(R.string.card_category, "Food")
+        tap(R.string.card_labels)
+        inDialog("Home").performClick()
+        inDialog("Work").performClick()
+        inDialog(text(R.string.picker_done)).performClick()
+        type(R.string.card_note, "My note")
+        // The picker opens at the shown time, so accepting it as it is changes nothing.
+        tap(R.string.edit_change_time)
+        inDialog(text(R.string.picker_done)).performClick()
+        save()
+        assertEquals(
+            before.copy(
+                type = TransactionType.IPN_IN, amountMinor = 7_550, merchant = "Someone", accountId = "a1",
+                categoryId = "c1", labelIds = setOf("l1", "l2"), note = "My note",
+                editedFields = CardField.entries.toSet() - CardField.OCCURRED_AT,
+            ),
+            card(),
+        )
+
+        reopen()
+        field(R.string.edit_amount).assertTextContains("75.50")
+        field(R.string.edit_sender).assertTextContains("Someone")
+        field(R.string.card_note).assertTextContains("My note")
+        for (shown in listOf(text(R.string.type_ipn_in), "Everyday", "Food", "Home and Work")) {
+            rule.onNodeWithText(shown, substring = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun savingWithoutAChangeMarksNothing() {
+        val before = show()
+        type(R.string.edit_amount, "9")
+        type(R.string.edit_amount, "1250.00")
+        save()
+        assertEquals(before, card())
+    }
+
+    @Test
+    fun cancelChangesNothing() {
+        val before = show()
+        type(R.string.edit_amount, "9")
+        type(R.string.card_note, "dropped")
+        node(R.string.cancel).performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(before, card())
+    }
+
+    @Test
+    fun aRefusedSaveShowsTheProblemsNextToTheFieldsAndSavesNothing() {
+        val before = show()
+        type(R.string.edit_amount, "0")
+        type(R.string.edit_merchant, "x".repeat(256))
+        type(R.string.card_note, "y".repeat(256))
+        node(R.string.edit_save).performClick()
+        rule.waitForIdle()
+        node(R.string.edit_amount_zero).assertIsDisplayed() // scrolled up to the first one
+        field(R.string.edit_amount).assertTextContains(text(R.string.edit_amount_zero))
+        field(R.string.edit_merchant).assertTextContains(text(R.string.edit_too_long))
+        field(R.string.card_note).assertTextContains(text(R.string.edit_too_long))
+        assertEquals(before, card())
+
+        type(R.string.edit_amount, "٥")
+        node(R.string.edit_amount_zero).assertDoesNotExist()
+        type(R.string.edit_merchant, "x")
+        type(R.string.card_note, "y")
+        save()
+        assertEquals(-500L, card()?.amountMinor)
+    }
+
+    @Test
+    fun aTimeTooFarAheadIsRefusedAndTheMessageTimeComesBack() {
+        val late = System.currentTimeMillis() + 25.hours.inWholeMilliseconds
+        show { it.copy(occurredAt = late, editedFields = setOf(CardField.OCCURRED_AT)) }
+        node(R.string.card_time_changed).performScrollTo().assertIsDisplayed()
+        node(R.string.edit_save).performClick()
+        rule.waitForIdle()
+        node(R.string.edit_time_too_late).assertIsDisplayed()
+        tap(R.string.edit_use_message_time)
+        node(R.string.card_time_changed).assertDoesNotExist()
+        save()
+        assertEquals(SENT, card()?.occurredAt)
+    }
+
+    @Test
+    fun theOriginalMessageOpens() {
+        show()
+        tap(R.string.review_open_message)
+        inDialog(BODY).assertIsDisplayed()
+        inDialog(text(R.string.close)).performClick()
+        rule.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnsavedEditSurvivesRestoring() {
+        show()
+        type(R.string.edit_amount, "0")
+        pick(R.string.type_cc_purchase, R.string.type_ipn_out)
+        choose(R.string.card_account, "Everyday")
+        choose(R.string.card_labels, "Home", done = true)
+        node(R.string.edit_save).performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        field(R.string.edit_amount).assertTextContains("0").assertTextContains(text(R.string.edit_amount_zero))
+        field(R.string.edit_recipient).assertTextContains("SHOP")
+        type(R.string.edit_amount, "3")
+        save()
+        val card = card()!!
+        assertEquals(listOf(-300L, "a1", setOf("l1")), listOf(card.amountMinor, card.accountId, card.labelIds))
+        assertEquals(setOf(CardField.AMOUNT, CardField.TYPE, CardField.ACCOUNT, CardField.LABELS), card.editedFields)
+    }
+
+    @Test
+    fun aCardThatWasNotUnderstoodIsCompletedByHand() {
+        show { it.copy(type = TransactionType.NOT_UNDERSTOOD, amountMinor = null, merchant = null, currency = null) }
+        rule.onNodeWithText(BODY).assertIsDisplayed()
+        type(R.string.edit_amount, "12")
+        node(R.string.edit_save).performClick()
+        rule.waitForIdle()
+        node(R.string.edit_type_missing).assertIsDisplayed()
+        pick(R.string.type_not_understood, R.string.type_atm)
+        save()
+        assertEquals(TransactionType.ATM to -1_200L, card()?.let { it.type to it.amountMinor })
+        assertEquals(setOf(CardField.AMOUNT, CardField.TYPE), card()?.editedFields)
+    }
+
+    @Test
+    fun aChangeMadeMeanwhileIsKept() {
+        show { it.copy(accountId = "a2") }
+        rule.onNodeWithText("Closed").assertIsDisplayed() // archived, but still named
+        type(R.string.card_note, "mine")
+        runBlocking { db.dao().editPendingCard(cardId) { it.copy(categoryId = "c1", accountId = null) } }
+        rule.waitUntilExactlyOneExists(hasText("Food"), 5_000)
+        rule.onNodeWithContentDescription(context.getString(R.string.edit_remove, text(R.string.card_category)))
+            .performScrollTo().performClick()
+        choose(R.string.card_category, "Food") // back to what it was
+        save()
+        val card = card()!!
+        assertEquals(listOf("c1", null, "mine"), listOf(card.categoryId, card.accountId, card.note))
+        assertEquals(setOf(CardField.NOTE), card.editedFields)
+    }
+
+    @Test
+    fun aDeletedOrAcceptedCardIsNotBroughtBack() {
+        show()
+        type(R.string.edit_amount, "9")
+        runBlocking { db.dao().deleteCard(cardId, SENT) }
+        rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_gone)), 5_000)
+        assertEquals(false, runBlocking { db.dao().editPendingCard(cardId) { it.copy(note = "x") } })
+        assertNull(card())
+
+        val queued = add("queued") { it.copy(status = CardStatus.QUEUED) }
+        assertEquals(false, runBlocking { db.dao().editPendingCard(queued) { it.copy(note = "x") } })
+        assertNull(runBlocking { db.dao().card(queued) }?.note)
+    }
+
+    private fun card() = runBlocking { db.dao().card(cardId) }
+
+    private fun add(fingerprint: String, change: (ReviewCard) -> ReviewCard): Long = runBlocking {
+        val message = SmsMessage(sender = "CIB", body = BODY, sentAt = SENT, receivedAt = SENT, fingerprint = fingerprint)
+        db.dao().insertIfNew(message) {
+            change(
+                ReviewCard(
+                    smsId = it, type = TransactionType.CC_PURCHASE, amountMinor = -125_000, currency = "EGP",
+                    merchant = "SHOP", occurredAt = SENT,
+                ),
+            )
+        }!!
+    }
+
+    /** Opens the screen on a new card and returns the card. */
+    private fun show(change: (ReviewCard) -> ReviewCard = { it }): ReviewCard {
+        cardId = add("a", change)
+        restoration.setContent {
+            if (!closed) {
+                EditCardScreen({ closed = true }, viewModel = viewModel!!, pickers = pickers)
+            }
+        }
+        reopen()
+        return card()!!
+    }
+
+    private var viewModel by mutableStateOf<EditCardViewModel?>(null)
+    private val pickers by lazy {
+        val store = TokenStore(context, "test_token")
+        PickerViewModel(db.dao(), WalletLists(walletApi(), store, db.dao())) // never refreshed here
+    }
+
+    private fun reopen() {
+        rule.runOnUiThread {
+            viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao())
+            closed = false
+        }
+        rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_save)), 5_000)
+    }
+
+    private fun save() {
+        node(R.string.edit_save).performClick()
+        rule.waitUntil(5_000) { closed }
+        rule.waitForIdle() // the screen is gone, so a second opening starts fresh
+    }
+
+    private fun text(id: Int) = context.getString(id)
+    private fun node(id: Int) = rule.onNodeWithText(text(id))
+    private fun field(label: Int) = rule.onNode(hasText(text(label)) and hasSetTextAction())
+    private fun type(label: Int, value: String) = field(label).run {
+        performScrollTo()
+        performTextReplacement(value)
+    }
+    private fun tap(id: Int) = node(id).performScrollTo().performClick()
+
+    private fun inDialog(text: String) = (hasText(text) and hasAnyAncestor(isDialog())).let {
+        rule.waitUntilExactlyOneExists(it, 5_000)
+        rule.onNode(it)
+    }
+
+    private fun choose(label: Int, name: String, done: Boolean = false) {
+        tap(label)
+        inDialog(name).performClick()
+        if (done) inDialog(text(R.string.picker_done)).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun pick(from: Int, to: Int) {
+        tap(from)
+        node(to).performClick()
+        rule.waitForIdle()
+    }
+}

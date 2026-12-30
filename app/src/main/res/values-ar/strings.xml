@@ -80,4 +80,36 @@
     <string name="pick_labels">اختر الوسوم</string>
     <string name="picker_done">تم</string>
     <string name="picker_empty">لا يوجد شيء هنا بعد. اسحب للأسفل للتحميل من Wallet.</string>
+
+    <string name="review_edit">تعديل</string>
+    <string name="card_detail">%1$s: %2$s</string>
+    <string name="card_account">الحساب</string>
+    <string name="card_category">التصنيف</string>
+    <string name="card_labels">الوسوم</string>
+    <string name="card_note">الوصف</string>
+    <string name="card_unknown_name">اسم غير معروف</string>
+    <string name="card_time_changed">تم تغيير الوقت يدويًا</string>
+
+    <string name="edit_title">تعديل البطاقة</string>
+    <string name="edit_amount">المبلغ</string>
+    <string name="edit_money_out">مبلغ خارج</string>
+    <string name="edit_money_in">مبلغ داخل</string>
+    <string name="edit_type">النوع</string>
+    <string name="edit_merchant">التاجر</string>
+    <string name="edit_recipient">المستلم (اختياري)</string>
+    <string name="edit_sender">المرسل</string>
+    <string name="edit_not_set">لم يتم الاختيار</string>
+    <string name="edit_remove">إزالة: %s</string>
+    <string name="edit_time">الوقت</string>
+    <string name="edit_change_date">تغيير التاريخ</string>
+    <string name="edit_change_time">تغيير الوقت</string>
+    <string name="edit_use_message_time">استخدام وقت الرسالة</string>
+    <string name="edit_save">حفظ</string>
+    <string name="edit_amount_missing">أدخل المبلغ.</string>
+    <string name="edit_amount_wrong">أدخل رقمًا مثل 1250.50 بدون علامة السالب.</string>
+    <string name="edit_amount_zero">لا يمكن أن يكون المبلغ صفرًا.</string>
+    <string name="edit_type_missing">اختر النوع ليعرف التطبيق هل خرج المبلغ أم دخل.</string>
+    <string name="edit_too_long">الحد الأقصى 255 حرفًا.</string>
+    <string name="edit_time_too_late">لا يمكن أن يتجاوز الوقت 24 ساعة من الآن.</string>
+    <string name="edit_gone">لم تعد هذه البطاقة في انتظار المراجعة، فلا يمكن تعديلها.</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.walletauto
 
 import android.icu.text.DateFormat
+import android.icu.text.ListFormatter
 import android.text.BidiFormatter
 import android.text.format.DateFormat.is24HourFormat
 import androidx.activity.compose.ReportDrawnWhen
@@ -8,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,12 +58,15 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.walletauto.data.CacheKind
 import app.walletauto.data.PendingCard
 import app.walletauto.data.TransactionType
+import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -70,6 +75,8 @@ import kotlinx.coroutines.flow.stateIn
 class ReviewViewModel @Inject constructor(dao: WalletDao, private val settings: Settings) : ViewModel() {
     /** Newest first. Null until loaded. */
     val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var oldestFirst by mutableStateOf(settings.oldestFirst)
         private set
@@ -90,6 +97,7 @@ fun ReviewScreen(
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
     val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
+    val names by viewModel.names.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
     ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
@@ -149,7 +157,9 @@ fun ReviewScreen(
                 PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(cards, key = { it.card.id }) { CardItem(it, it.card.id == outlined) { openCard = it.card.id } }
+                items(cards, key = { it.card.id }) {
+                    CardItem(it, names, it.card.id == outlined, { open("edit/${it.card.id}") }) { openCard = it.card.id }
+                }
             }
         }
     }
@@ -180,7 +190,13 @@ private fun Menu(open: (route: String) -> Unit) {
 }
 
 @Composable
-private fun CardItem(item: PendingCard, outlined: Boolean, onOpenMessage: () -> Unit) {
+private fun CardItem(
+    item: PendingCard,
+    names: List<WalletCacheItem>?,
+    outlined: Boolean,
+    onEdit: () -> Unit,
+    onOpenMessage: () -> Unit,
+) {
     val card = item.card
     val notUnderstood = card.type == TransactionType.NOT_UNDERSTOOD
     val colors = MaterialTheme.colorScheme
@@ -208,22 +224,61 @@ private fun CardItem(item: PendingCard, outlined: Boolean, onOpenMessage: () -> 
             }
             if (card.merchant != null) Text(type, style = MaterialTheme.typography.bodyMedium)
             if (notUnderstood) MessageText(item.body, maxLines = 4)
+            Detail(R.string.card_account, namesOf(names, CacheKind.ACCOUNT, setOfNotNull(card.accountId)))
+            Detail(R.string.card_category, namesOf(names, CacheKind.CATEGORY, setOfNotNull(card.categoryId)))
+            Detail(R.string.card_labels, namesOf(names, CacheKind.LABEL, card.labelIds))
+            Detail(R.string.card_note, card.note.orEmpty())
 
             val time = displayTime(card.occurredAt)
             val bodyTime = card.bodyTime
-            if (bodyTime != null && timeDiffers(card.type, bodyTime, card.occurredAt)) {
+            if (card.occurredAt != item.messageTime) {
+                Text(time)
+                TimeChanged(item.messageTime)
+            } else if (bodyTime != null && timeDiffers(card.type, bodyTime, card.occurredAt)) {
                 Text(stringResource(R.string.review_message_time, time))
                 Text(stringResource(R.string.review_body_time, displayTime(bodyTime)), color = colors.error)
             } else {
                 Text(time)
             }
-            TextButton(onOpenMessage, Modifier.align(Alignment.End)) { Text(stringResource(R.string.review_open_message)) }
+            FlowRow(Modifier.align(Alignment.End)) {
+                TextButton(onOpenMessage) { Text(stringResource(R.string.review_open_message)) }
+                TextButton(onEdit) { Text(stringResource(R.string.review_edit)) }
+            }
         }
     }
 }
 
+/** One line for a field that is set, nothing for an empty one. */
 @Composable
-private fun MessageDialog(body: String, onClose: () -> Unit) = AlertDialog(
+private fun Detail(label: Int, value: String) {
+    if (value.isEmpty()) return
+    Text(
+        stringResource(R.string.card_detail, stringResource(label), BidiFormatter.getInstance().unicodeWrap(value)),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** CARD-4: shown under a time that is not the message's own. */
+@Composable
+internal fun TimeChanged(messageTime: Long) {
+    Text(stringResource(R.string.card_time_changed), color = MaterialTheme.colorScheme.tertiary)
+    Text(stringResource(R.string.review_message_time, displayTime(messageTime)))
+}
+
+/**
+ * The names behind [ids]. One that Wallet no longer has is not left out, or it would look as if nothing was chosen.
+ * Empty while [items] is still null, before they are loaded.
+ */
+@Composable
+internal fun namesOf(items: List<WalletCacheItem>?, kind: CacheKind, ids: Set<String>): String {
+    if (items == null || ids.isEmpty()) return ""
+    val known = items.filter { it.kind == kind && it.id in ids }.map { it.name }
+    val all = if (known.size == ids.size) known else known + stringResource(R.string.card_unknown_name)
+    return ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(all)
+}
+
+@Composable
+internal fun MessageDialog(body: String, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
     confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
     title = { Text(stringResource(R.string.review_message_title)) },
@@ -232,9 +287,9 @@ private fun MessageDialog(body: String, onClose: () -> Unit) = AlertDialog(
 
 /** The direction follows the message, not the app's language. */
 @Composable
-private fun MessageText(body: String, maxLines: Int = Int.MAX_VALUE) = Text(
+internal fun MessageText(body: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
     body,
-    Modifier.fillMaxWidth(),
+    modifier.fillMaxWidth(),
     maxLines = maxLines,
     overflow = TextOverflow.Ellipsis,
     style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
@@ -242,10 +297,10 @@ private fun MessageText(body: String, maxLines: Int = Int.MAX_VALUE) = Text(
 
 /** Date and time in the app's language and the phone's 12 or 24 hour setting. */
 @Composable
-private fun displayTime(time: Long): String {
+internal fun displayTime(time: Long): String {
     val hours = if (is24HourFormat(LocalContext.current)) "Hm" else "hma"
     val locale = LocalConfiguration.current.locales[0]
-    val format = remember(hours, locale) {
+    val format = remember(hours, locale, TimeZone.getDefault()) {
         // Always 0-9, like the amounts and the bank's own messages.
         val digits = Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("nu", "latn").build()
         DateFormat.getInstanceForSkeleton("yMMMEd$hours", digits)

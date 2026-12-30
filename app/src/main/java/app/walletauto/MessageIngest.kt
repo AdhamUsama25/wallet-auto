@@ -5,6 +5,7 @@ import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletDao
+import app.walletauto.data.messageTime
 import dagger.Lazy
 import dagger.Module
 import dagger.Provides
@@ -51,7 +52,7 @@ class MessageIngest @Inject constructor(
                 last4 = parsed?.last4,
                 refNumber = parsed?.refNumber,
                 bodyTime = parsed?.bodyTime(),
-                occurredAt = knownSentAt?.takeIf { it <= receivedAt } ?: receivedAt,
+                occurredAt = messageTime(knownSentAt, receivedAt),
             )
         }
     }

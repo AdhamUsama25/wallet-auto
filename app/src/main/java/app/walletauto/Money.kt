@@ -18,6 +18,9 @@ fun parseMinor(text: String): Long? {
     }
 }
 
+/** The same for an amount typed by the user, who may have an Arabic keyboard. */
+fun parseTyped(text: String): Long? = parseMinor(normalize(text).replace('\u066B', '.').replace('\u066C', ','))
+
 /** 125000 piasters to "1250.00". */
 fun formatMinor(minor: Long): String = BigDecimal.valueOf(minor, 2).toPlainString()
 

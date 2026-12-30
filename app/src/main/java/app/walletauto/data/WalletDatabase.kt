@@ -12,6 +12,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.Update
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -65,10 +66,24 @@ interface WalletDao {
     suspend fun card(id: Long): ReviewCard?
 
     @Query(
-        "SELECT review_card.*, sms_message.body FROM review_card JOIN sms_message ON sms_message.id = smsId " +
+        "SELECT review_card.*, body, sentAt, receivedAt FROM review_card JOIN sms_message ON sms_message.id = smsId " +
             "WHERE status = 'PENDING' ORDER BY occurredAt DESC, review_card.id DESC",
     )
     fun pendingCards(): Flow<List<PendingCard>>
+
+    /**
+     * Saves what [edit] makes of the card as it is now, so a change made meanwhile is not lost. Returns
+     * false, and saves nothing, if the card was deleted or is no longer pending.
+     */
+    @Transaction
+    suspend fun editPendingCard(id: Long, edit: (ReviewCard) -> ReviewCard): Boolean {
+        val card = card(id)?.takeIf { it.status == CardStatus.PENDING } ?: return false
+        update(edit(card))
+        return true
+    }
+
+    /** Only for [editPendingCard]: it writes every column. */
+    @Update suspend fun update(card: ReviewCard)
 
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
@@ -128,6 +143,10 @@ interface WalletDao {
     /** What a picker offers. The archived ones stay in the table, so that an old link can still show its name. */
     @Query("SELECT * FROM wallet_cache WHERE kind = :kind AND NOT archived ORDER BY name COLLATE NOCASE")
     fun choices(kind: CacheKind): Flow<List<WalletCacheItem>>
+
+    /** For showing the names of what is already chosen, the archived ones included. */
+    @Query("SELECT * FROM wallet_cache ORDER BY name COLLATE NOCASE")
+    fun walletItems(): Flow<List<WalletCacheItem>>
 
     @Transaction
     suspend fun replaceWalletCache(items: List<WalletCacheItem>) {

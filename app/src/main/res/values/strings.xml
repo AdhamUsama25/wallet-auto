@@ -80,4 +80,36 @@
     <string name="pick_labels">Choose labels</string>
     <string name="picker_done">Done</string>
     <string name="picker_empty">Nothing here yet. Pull down to load it from Wallet.</string>
+
+    <string name="review_edit">Edit</string>
+    <string name="card_detail">%1$s: %2$s</string>
+    <string name="card_account">Account</string>
+    <string name="card_category">Category</string>
+    <string name="card_labels">Labels</string>
+    <string name="card_note">Description</string>
+    <string name="card_unknown_name">Unknown name</string>
+    <string name="card_time_changed">Time changed by hand</string>
+
+    <string name="edit_title">Edit card</string>
+    <string name="edit_amount">Amount</string>
+    <string name="edit_money_out">Money out</string>
+    <string name="edit_money_in">Money in</string>
+    <string name="edit_type">Type</string>
+    <string name="edit_merchant">Merchant</string>
+    <string name="edit_recipient">Recipient (optional)</string>
+    <string name="edit_sender">Sender</string>
+    <string name="edit_not_set">Not chosen</string>
+    <string name="edit_remove">Remove: %s</string>
+    <string name="edit_time">Time</string>
+    <string name="edit_change_date">Change the date</string>
+    <string name="edit_change_time">Change the time</string>
+    <string name="edit_use_message_time">Use the message time</string>
+    <string name="edit_save">Save</string>
+    <string name="edit_amount_missing">Enter the amount.</string>
+    <string name="edit_amount_wrong">Enter a number such as 1250.50, without a minus sign.</string>
+    <string name="edit_amount_zero">The amount cannot be zero.</string>
+    <string name="edit_type_missing">Choose the type, so the app knows whether the money went out or came in.</string>
+    <string name="edit_too_long">Use 255 characters at most.</string>
+    <string name="edit_time_too_late">The time cannot be more than 24 hours from now.</string>
+    <string name="edit_gone">This card is no longer waiting for review, so it cannot be edited.</string>
 </resources>

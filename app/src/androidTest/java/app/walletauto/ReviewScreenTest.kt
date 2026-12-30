@@ -21,10 +21,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.walletauto.data.CacheKind
 import app.walletauto.data.CardStatus
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
+import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDatabase
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -50,6 +52,7 @@ class ReviewScreenTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var db: WalletDatabase
     private var viewModel by mutableStateOf<ReviewViewModel?>(null)
+    private var opened: String? = null
     private var cardToShow by mutableStateOf<Long?>(null)
 
     @Before
@@ -57,7 +60,7 @@ class ReviewScreenTest {
         Settings(context).oldestFirst = false
         context.deleteDatabase(NAME)
         db = WalletDatabase.open(context, NAME)
-        rule.setContent { viewModel?.let { ReviewScreen({}, cardToShow, { cardToShow = null }, it) } }
+        rule.setContent { viewModel?.let { ReviewScreen({ opened = it }, cardToShow, { cardToShow = null }, it) } }
     }
 
     @After
@@ -169,6 +172,35 @@ class ReviewScreenTest {
         waitFor("OTHER")
         rule.onNodeWithText(label, substring = true).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.review_message_time).substringBefore("%s"), substring = true).assertIsDisplayed()
+    }
+
+    /** CARD-1, for the fields task 014 fills in. */
+    @Test
+    fun theCardShowsItsDetailsByNameAndOpensForEditing() {
+        val id = add("SHOP")
+        runBlocking {
+            db.dao().replaceWalletCache(
+                listOf(
+                    WalletCacheItem(CacheKind.ACCOUNT, "a1", "Closed", archived = true),
+                    WalletCacheItem(CacheKind.CATEGORY, "a1", "Food"),
+                    WalletCacheItem(CacheKind.LABEL, "l1", "Home"),
+                ),
+            )
+            db.dao().editPendingCard(id) {
+                it.copy(
+                    accountId = "a1", categoryId = "a1", labelIds = setOf("l1", "gone"), note = "My note",
+                    occurredAt = SENT - 5.hours.inWholeMilliseconds,
+                )
+            }
+        }
+        show()
+        waitFor("Account: Closed")
+        node("Category: Food").assertIsDisplayed()
+        node("Labels: Home and " + text(R.string.card_unknown_name)).assertIsDisplayed()
+        node("Description: My note").assertIsDisplayed()
+        node(text(R.string.card_time_changed)).assertIsDisplayed()
+        node(text(R.string.review_edit)).performClick()
+        rule.runOnIdle { assertEquals("edit/$id", opened) }
     }
 
     private fun show() = rule.runOnIdle { viewModel = ReviewViewModel(db.dao(), Settings(context)) }

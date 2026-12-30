@@ -75,8 +75,14 @@ data class ReviewCard(
     val editedFields: Set<CardField> = emptySet(),
 )
 
-/** A card with the original text of its message. */
-data class PendingCard(@Embedded val card: ReviewCard, val body: String)
+/** A card with the original text and times of its message. */
+data class PendingCard(@Embedded val card: ReviewCard, val body: String, val sentAt: Long?, val receivedAt: Long) {
+    /** What `occurredAt` was before any edit by hand. */
+    val messageTime get() = messageTime(sentAt, receivedAt)
+}
+
+/** R6: when the message was sent, or received if the sent time is missing or cannot be right. */
+fun messageTime(sentAt: Long?, receivedAt: Long): Long = sentAt?.takeIf { it <= receivedAt } ?: receivedAt
 
 @Entity(
     tableName = "card_fee",

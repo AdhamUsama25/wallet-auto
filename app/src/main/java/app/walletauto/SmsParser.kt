@@ -124,11 +124,12 @@ class SmsParser(json: String) {
         fun open(context: Context) =
             SmsParser(context.assets.open("templates.json").bufferedReader().use { it.readText() })
 
-        private fun signOf(type: TransactionType): Int = when (type) {
+        /** -1 for money out, 1 for money in. */
+        internal fun signOf(type: TransactionType): Int = when (type) {
             TransactionType.IPN_OUT, TransactionType.CC_PURCHASE,
             TransactionType.DEBIT_PURCHASE, TransactionType.ATM -> -1
             TransactionType.IPN_IN, TransactionType.CC_REFUND, TransactionType.DEBIT_REFUND -> 1
-            TransactionType.NOT_UNDERSTOOD -> throw IllegalArgumentException("A template cannot have type $type")
+            TransactionType.NOT_UNDERSTOOD -> throw IllegalArgumentException("$type has no direction")
         }
     }
 }

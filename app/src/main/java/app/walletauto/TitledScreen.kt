@@ -1,5 +1,6 @@
 package app.walletauto
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,5 +26,5 @@ fun TitledScreen(title: Int, onBack: () -> Unit, content: @Composable (Modifier)
                 },
             )
         },
-    ) { padding -> content(Modifier.padding(padding)) }
+    ) { padding -> content(Modifier.padding(padding).consumeWindowInsets(padding)) }
 }
