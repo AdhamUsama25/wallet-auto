@@ -22,6 +22,16 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The parser tests run on both, because the desktop and Android have different regex engines.
+    sourceSets {
+        for (name in listOf("test", "androidTest")) {
+            getByName(name) {
+                kotlin.directories.add("src/sharedTest/java")
+                resources.directories.addAll(listOf("src/sharedTest/resources", "src/main/assets"))
+            }
+        }
+    }
 }
 
 ksp {
@@ -44,6 +54,7 @@ dependencies {
     implementation(libs.retrofit)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json) // Android's own org.json is an empty stub in desktop tests
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)

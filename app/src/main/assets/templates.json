@@ -1,0 +1,13 @@
+{
+  "templates": {
+    "CIB": [
+      {"id": "CIB_IPN_OUT", "type": "IPN_OUT", "pattern": "(?<!\\p{L})تم تنفيذ تحويل لحظي بمبلغ (?<amount>[\\d,]+(?:\\.\\d{1,2})?) (?<currency>جم|[A-Z]{3}) من حسابك المنتهي ب ?\\*+(?<last4>\\d{4}) برقم مرجعي (?<ref>\\w+) بتاريخ (?<date>\\d{2}-\\d{2}-\\d{4}) (?<time>\\d{2}:\\d{2})"},
+      {"id": "CIB_IPN_IN", "type": "IPN_IN", "pattern": "(?<!\\p{L})تم تنفيذ تحويل لحظي بمبلغ (?<amount>[\\d,]+(?:\\.\\d{1,2})?) (?<currency>جم|[A-Z]{3}) الى حسابك المنتهي ب ?\\*+(?<last4>\\d{4}) من (?<merchant>.+?) برقم مرجعي (?<ref>\\w+) بتاريخ (?<date>\\d{2}-\\d{2}-\\d{4}) (?<time>\\d{2}:\\d{2})"},
+      {"id": "CIB_CC_PURCHASE", "type": "CC_PURCHASE", "pattern": "credit card ending with ?#(?<last4>\\d{4}) was charged for (?<currency>[A-Z]{3}) (?<amount>[\\d,]+(?:\\.\\d{1,2})?) at (?<merchant>.+?) on (?<date>\\d{2}/\\d{2}/\\d{2}) at (?<time>\\d{2}:\\d{2})"},
+      {"id": "CIB_CC_REFUND", "type": "CC_REFUND", "pattern": "transaction on your credit card ?#(?<last4>\\d{4}) from (?<merchant>.+?) with (?<currency>[A-Z]{3}) (?<amount>[\\d,]+(?:\\.\\d{1,2})?) on (?<date>\\d{2}/\\d{2}/\\d{2}) at (?<time>\\d{2}:\\d{2}) has been refunded"},
+      {"id": "CIB_DEBIT_PURCHASE", "type": "DEBIT_PURCHASE", "pattern": "(?<!\\p{L})تم خصم مبلغ (?<currency>[A-Z]{3}) (?<amount>[\\d,]+(?:\\.\\d{1,2})?) من بطاقة الخصم المباشر المنتهية ب ?\\*+(?<last4>\\d{4}) عند (?<merchant>.+?) في (?<date>\\d{2}/\\d{2}/\\d{2}) (?<time>\\d{2}:\\d{2})"},
+      {"id": "CIB_DEBIT_REFUND", "type": "DEBIT_REFUND", "pattern": "(?<!\\p{L})تم اضافة المعاملة من (?<merchant>.+?) بقيمة (?<amount>[\\d,]+(?:\\.\\d{1,2})?) (?<currency>[A-Z]{3}) الى بطاقتك المنتهية ب ?\\*+(?<last4>\\d{4})"},
+      {"id": "CIB_ATM", "type": "ATM", "pattern": "(?<!\\p{L})تم سحب مبلغ (?<currency>[A-Z]{3}) (?<amount>[\\d,]+(?:\\.\\d{1,2})?) من بطاقة الخصم المباشر المنتهية ب ?\\*+(?<last4>\\d{4}) من (?<merchant>.+?) في (?<date>\\d{2}/\\d{2}/\\d{2}) (?<time>\\d{2}:\\d{2})"}
+    ]
+  }
+}
