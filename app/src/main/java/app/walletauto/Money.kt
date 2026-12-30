@@ -8,6 +8,8 @@ import java.util.Locale
 // ponytail: assumes two decimals for every currency. "1.250" KWD is refused, not rounded.
 private val AMOUNT = Regex("-?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\\.[0-9]{1,2})?")
 
+private val RATE = Regex("[0-9]{1,3}(\\.[0-9]{1,10})?")
+
 /** "1,250.00" to 125000 piasters. Null if the text is not an exact amount, such as "1,25". */
 fun parseMinor(text: String): Long? {
     if (!AMOUNT.matches(text)) return null
@@ -19,7 +21,13 @@ fun parseMinor(text: String): Long? {
 }
 
 /** The same for an amount typed by the user, who may have an Arabic keyboard. */
-fun parseTyped(text: String): Long? = parseMinor(normalize(text).replace('\u066B', '.').replace('\u066C', ','))
+fun parseTyped(text: String): Long? = parseMinor(plainNumber(text))
+
+/** A percentage typed by the user, from 0 to 100: "0.1" means 0.1%. Null if the text is anything else. */
+fun parseRate(text: String): BigDecimal? =
+    plainNumber(text).takeIf(RATE::matches)?.let(::BigDecimal)?.takeIf { it <= BigDecimal(100) }
+
+private fun plainNumber(text: String) = normalize(text).replace('\u066B', '.').replace('\u066C', ',')
 
 /** 125000 piasters to "1250.00". */
 fun formatMinor(minor: Long): String = BigDecimal.valueOf(minor, 2).toPlainString()

@@ -2,51 +2,34 @@ package app.walletauto
 
 import android.content.Context
 import android.text.BidiFormatter
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -167,48 +150,20 @@ fun RulesScreen(
         }
         itemsIndexed(rules, key = { _, rule -> rule.id }) { index, rule ->
             val condition = conditionOf(rule)
-            Column(Modifier.animateItem()) {
-                HorizontalDivider()
-                ListItem(
-                    headlineContent = { Text(condition) },
-                    leadingContent = {
-                        val place = if (rule.id == moved) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
-                        Text((index + 1).toString(), place, style = MaterialTheme.typography.titleMedium)
-                    },
-                    supportingContent = {
-                        Column {
-                            Results(rule.categoryId, rule.labelIds, rule.noteTemplate, names)
-                            warnings(rule, names).forEach {
-                                Text(stringResource(it), color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    },
-                    trailingContent = {
-                        val description = stringResource(R.string.rule_enable, condition)
-                        Switch(
-                            rule.enabled, { viewModel.enable(rule, it) },
-                            Modifier.semantics { contentDescription = description },
-                        )
-                    },
-                )
-                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.End) {
-                    @Composable
-                    fun Action(name: Int, enabled: Boolean = true, onClick: () -> Unit) {
-                        val description = stringResource(R.string.card_detail, stringResource(name), condition)
-                        TextButton(onClick, Modifier.semantics { contentDescription = description }, enabled) {
-                            Text(stringResource(name))
-                        }
-                    }
-                    Action(R.string.rule_move_up, index > 0) {
-                        moved = rule.id
-                        viewModel.move(rule, up = true)
-                    }
-                    Action(R.string.rule_move_down, index < rules.lastIndex) {
-                        moved = rule.id
-                        viewModel.move(rule, up = false)
-                    }
-                    Action(R.string.review_edit) { form = rule }
-                    Action(R.string.token_delete) { deleting = rule }
+            OrderedRow(
+                index, rules.lastIndex, condition, rule.id == moved, rule.enabled, R.string.rule_enable,
+                onEnable = { viewModel.enable(rule, it) },
+                onMove = {
+                    moved = rule.id
+                    viewModel.move(rule, up = it)
+                },
+                onEdit = { form = rule },
+                Modifier.animateItem(),
+                onDelete = { deleting = rule },
+            ) {
+                Results(rule.categoryId, rule.labelIds, rule.noteTemplate, names)
+                warnings(rule, names).forEach {
+                    Text(stringResource(it), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -287,8 +242,6 @@ private fun RuleForm(
     var picking by rememberSaveable { mutableStateOf<CacheKind?>(null) }
     /** Problems show from the first refused save, then follow every change. */
     var refused by rememberSaveable { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     val rule = draft.copy(
         // Spaces around a regex can mean something.
@@ -299,109 +252,68 @@ private fun RuleForm(
     val problems = problems(rule)
     val shown = if (refused) problems else emptyMap()
     val warnings = warnings(rule, names)
-    val close = { onChange(null) }
 
     @Composable
-    fun problem(part: Problem): (@Composable () -> Unit)? = shown[part]?.let {
-        {
-            Text(
-                stringResource(it),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-    }
+    fun problem(part: Problem): (@Composable () -> Unit)? = shown[part]?.let { { ProblemText(it) } }
 
-    Dialog(
-        close,
-        // The whole screen. Without decorFitsSystemWindows = false, imePadding does nothing.
-        DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    FormDialog(
+        if (rule.id == 0L) R.string.rule_add else R.string.rule_edit,
+        valid = problems.isEmpty(),
+        onRefused = { refused = true },
+        onSave = { viewModel.save(rule) },
+        onClose = { onChange(null) },
     ) {
-        // A dialog has its own window, which does not follow the theme by itself.
-        val window = (LocalView.current.parent as DialogWindowProvider).window
-        val light = !isSystemInDarkTheme()
-        SideEffect {
-            WindowCompat.getInsetsController(window, window.decorView).run {
-                isAppearanceLightStatusBars = light
-                isAppearanceLightNavigationBars = light
+        val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+        Column(wide, Arrangement.spacedBy(8.dp)) {
+            Choice(
+                R.string.rule_name, draft.operator, RuleOperator.entries + null,
+                { stringResource(operatorName(it)) },
+            ) { onChange(draft.copy(operator = it)) }
+            if (draft.operator != null) {
+                OutlinedTextField(
+                    draft.pattern.orEmpty(),
+                    { onChange(draft.copy(pattern = it)) },
+                    Modifier.fillMaxWidth(),
+                    textStyle = style,
+                    label = { Text(stringResource(R.string.rule_text)) },
+                    supportingText = problem(Problem.PATTERN) ?: { Text(stringResource(R.string.rule_text_hint)) },
+                    isError = Problem.PATTERN in shown,
+                    singleLine = true,
+                )
             }
+            Choice(
+                R.string.rule_type, draft.transactionType,
+                listOf(null) + (TransactionType.entries - TransactionType.NOT_UNDERSTOOD),
+                { stringResource(if (it == null) R.string.rule_any_type else typeName(it)) },
+            ) { onChange(draft.copy(transactionType = it)) }
+            problem(Problem.CONDITION)?.invoke()
         }
-        TitledScreen(if (rule.id == 0L) R.string.rule_add else R.string.rule_edit, close) { modifier ->
-            Column(modifier.imePadding()) {
-                Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-                    Arrangement.spacedBy(8.dp),
-                ) {
-                    val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
-                    Column(wide, Arrangement.spacedBy(8.dp)) {
-                        Choice(
-                            R.string.rule_name, draft.operator, RuleOperator.entries + null,
-                            { stringResource(operatorName(it)) },
-                        ) { onChange(draft.copy(operator = it)) }
-                        if (draft.operator != null) {
-                            OutlinedTextField(
-                                draft.pattern.orEmpty(),
-                                { onChange(draft.copy(pattern = it)) },
-                                Modifier.fillMaxWidth(),
-                                textStyle = style,
-                                label = { Text(stringResource(R.string.rule_text)) },
-                                supportingText = problem(Problem.PATTERN) ?: { Text(stringResource(R.string.rule_text_hint)) },
-                                isError = Problem.PATTERN in shown,
-                                singleLine = true,
-                            )
-                        }
-                        Choice(
-                            R.string.rule_type, draft.transactionType,
-                            listOf(null) + (TransactionType.entries - TransactionType.NOT_UNDERSTOOD),
-                            { stringResource(if (it == null) R.string.rule_any_type else typeName(it)) },
-                        ) { onChange(draft.copy(transactionType = it)) }
-                        problem(Problem.CONDITION)?.invoke()
-                    }
-                    PickRow(
-                        R.string.card_category, CacheKind.CATEGORY, setOfNotNull(draft.categoryId), names,
-                        { picking = CacheKind.CATEGORY }, { onChange(draft.copy(categoryId = null)) },
-                        R.string.rule_category_gone.takeIf { it in warnings },
-                    )
-                    PickRow(
-                        R.string.card_labels, CacheKind.LABEL, draft.labelIds, names,
-                        { picking = CacheKind.LABEL }, { onChange(draft.copy(labelIds = emptySet())) },
-                        R.string.rule_labels_gone.takeIf { it in warnings },
-                    )
-                    Column(wide, Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            draft.noteTemplate.orEmpty(),
-                            { onChange(draft.copy(noteTemplate = it)) },
-                            Modifier.fillMaxWidth(),
-                            textStyle = style,
-                            label = { Text(stringResource(R.string.card_note)) },
-                            supportingText = problem(Problem.NOTE) ?: { Text(stringResource(R.string.rule_note_hint)) },
-                            isError = Problem.NOTE in shown,
-                            maxLines = 5,
-                        )
-                        problem(Problem.RESULT)?.invoke()
-                    }
-                    if (Problem.CONDITION !in problems && Problem.PATTERN !in problems || viewModel.needsPermission) {
-                        Preview(rule, rules, names, viewModel)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    TextButton(close) { Text(stringResource(R.string.cancel)) }
-                    Button({
-                        if (problems.isNotEmpty()) refused = true
-                        else if (!saving) { // a second tap would add the rule twice
-                            saving = true
-                            scope.launch {
-                                viewModel.save(rule)
-                                close()
-                            }
-                        }
-                    }) { Text(stringResource(R.string.edit_save)) }
-                }
-            }
+        PickRow(
+            R.string.card_category, CacheKind.CATEGORY, setOfNotNull(draft.categoryId), names,
+            { picking = CacheKind.CATEGORY }, { onChange(draft.copy(categoryId = null)) },
+            R.string.rule_category_gone.takeIf { it in warnings },
+        )
+        PickRow(
+            R.string.card_labels, CacheKind.LABEL, draft.labelIds, names,
+            { picking = CacheKind.LABEL }, { onChange(draft.copy(labelIds = emptySet())) },
+            R.string.rule_labels_gone.takeIf { it in warnings },
+        )
+        Column(wide, Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                draft.noteTemplate.orEmpty(),
+                { onChange(draft.copy(noteTemplate = it)) },
+                Modifier.fillMaxWidth(),
+                textStyle = style,
+                label = { Text(stringResource(R.string.card_note)) },
+                supportingText = problem(Problem.NOTE) ?: { Text(stringResource(R.string.rule_note_hint)) },
+                isError = Problem.NOTE in shown,
+                maxLines = 5,
+            )
+            problem(Problem.RESULT)?.invoke()
+        }
+        if (Problem.CONDITION !in problems && Problem.PATTERN !in problems || viewModel.needsPermission) {
+            Preview(rule, rules, names, viewModel)
         }
     }
     when (picking) {

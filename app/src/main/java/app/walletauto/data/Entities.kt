@@ -131,7 +131,7 @@ data class FeeType(
     val labelIds: Set<String> = emptySet(),
     val order: Int,
     val enabled: Boolean = true,
-)
+) : Serializable
 
 @Entity(
     tableName = "outbox_item",

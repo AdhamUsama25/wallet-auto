@@ -194,4 +194,28 @@
     <string name="rule_preview_no_match">لا تطابق هذه القاعدة أي رسالة من آخر الرسائل، وعددها %s.</string>
     <string name="rule_preview_empty">لا توجد رسائل من المرسلين المختارين لتجربة القاعدة عليها.</string>
     <string name="rule_preview_permission">اسمح بالرسائل من شاشة الأذونات لتجربة القاعدة على رسائلك الأخيرة.</string>
+
+    <string name="fee_types_title">أنواع الرسوم</string>
+    <string name="fee_types_why">يحسب نوع الرسوم رسوم البطاقة، ويمكنه تفعيلها تلقائيًا. إذا انطبق نوعان على البطاقة نفسها، يُستخدم الأول في هذه القائمة. تسري التغييرات على البطاقات الجديدة، وعلى البطاقات المنتظرة التي لم تعدّل رسومها.</string>
+    <string name="fee_type_add">إضافة نوع رسوم</string>
+    <string name="fee_type_edit">تعديل نوع الرسوم</string>
+    <string name="fee_type_enable">استخدام نوع الرسوم: %s</string>
+    <string name="fee_type_name">الاسم</string>
+    <string name="fee_type_name_missing">أدخل اسمًا.</string>
+    <string name="fee_type_method">طريقة الحساب</string>
+    <string name="fee_type_percentage">نسبة من المبلغ</string>
+    <string name="fee_type_fixed">مبلغ ثابت</string>
+    <string name="fee_type_manual">تُكتب في كل بطاقة</string>
+    <string name="fee_type_rate">النسبة المئوية</string>
+    <string name="fee_type_rate_wrong">أدخل رقمًا من 0 إلى 100 مثل 0.1 بدون علامة السالب.</string>
+    <string name="fee_type_min">الحد الأدنى (اختياري)</string>
+    <string name="fee_type_max">الحد الأقصى (اختياري)</string>
+    <string name="fee_type_min_above_max">لا يمكن أن يزيد الحد الأدنى على الحد الأقصى.</string>
+    <string name="fee_type_at_least">بحد أدنى %s</string>
+    <string name="fee_type_at_most">بحد أقصى %s</string>
+    <string name="fee_type_auto">تُفعَّل تلقائيًا مع</string>
+    <string name="fee_type_auto_none">لا شيء. تضيفها بنفسك في البطاقة.</string>
+    <string name="fee_type_category_missing">اختر تصنيفًا لهذه الرسوم.</string>
+    <string name="fee_type_category_gone">التصنيف محذوف أو مؤرشف في Wallet. اختر تصنيفًا آخر.</string>
+    <string name="fee_type_labels_gone">أحد الوسوم محذوف أو مؤرشف في Wallet. اختر الوسوم من جديد.</string>
 </resources>

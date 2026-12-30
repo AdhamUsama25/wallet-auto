@@ -66,7 +66,7 @@ class PickerViewModel @Inject constructor(private val dao: WalletDao, private va
     }
 }
 
-/** A field that opens a picker, with a button to clear it. */
+/** A field that opens a picker, with a button to clear it unless [onRemove] is null. */
 @Composable
 internal fun PickRow(
     label: Int,
@@ -74,14 +74,14 @@ internal fun PickRow(
     ids: Set<String>,
     names: List<WalletCacheItem>?,
     onOpen: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
     warning: Int? = null,
 ) = ListItem(
     headlineContent = { Text(if (ids.isEmpty()) stringResource(R.string.edit_not_set) else namesOf(names, kind, ids)) },
     Modifier.clickable(role = Role.Button, onClick = onOpen),
     overlineContent = { Text(stringResource(label)) },
     supportingContent = warning?.let { { Text(stringResource(it), color = MaterialTheme.colorScheme.error) } },
-    trailingContent = if (ids.isEmpty()) null else {
+    trailingContent = if (ids.isEmpty() || onRemove == null) null else {
         {
             val description = stringResource(R.string.edit_remove, stringResource(label))
             TextButton(onRemove, Modifier.semantics { contentDescription = description }) {

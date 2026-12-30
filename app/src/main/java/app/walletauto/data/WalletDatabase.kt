@@ -70,10 +70,12 @@ private object BuiltInFeeTypes : RoomDatabase.Callback() {
     }
 }
 
-/** FEE-5. Leaves a category that is already set alone. */
-private const val FIND_FEE_CATEGORY =
-    "UPDATE fee_type SET categoryId = (SELECT id FROM wallet_cache WHERE kind = 'CATEGORY' AND NOT archived " +
-        "AND TRIM(name) = 'Charges, Fees' COLLATE NOCASE ORDER BY id LIMIT 1) WHERE categoryId IS NULL"
+/** FEE-5 */
+private const val FEE_CATEGORY = "SELECT id FROM wallet_cache WHERE kind = 'CATEGORY' AND NOT archived " +
+    "AND TRIM(name) = 'Charges, Fees' COLLATE NOCASE ORDER BY id LIMIT 1"
+
+/** Leaves a category that is already set alone. */
+private const val FIND_FEE_CATEGORY = "UPDATE fee_type SET categoryId = ($FEE_CATEGORY) WHERE categoryId IS NULL"
 
 @Dao
 interface WalletDao {
@@ -199,15 +201,43 @@ interface WalletDao {
     suspend fun deleteFee(cardId: Long)
 
     /** In the user's order. */
-    @Query("SELECT * FROM fee_type ORDER BY `order`")
+    @Query("SELECT * FROM fee_type ORDER BY `order`, id")
     fun feeTypes(): Flow<List<FeeType>>
 
     /** The same, for use inside a transaction. */
-    @Query("SELECT * FROM fee_type ORDER BY `order`")
+    @Query("SELECT * FROM fee_type ORDER BY `order`, id")
     suspend fun feeTypesNow(): List<FeeType>
 
     /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate], like every change to a fee type. */
     @Update suspend fun update(feeType: FeeType)
+
+    /** Adds [feeType] as the last one. Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Transaction
+    suspend fun addFeeType(feeType: FeeType) {
+        insert(feeType.copy(order = (feeTypesNow().lastOrNull()?.order ?: 0) + 1))
+    }
+
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Query("UPDATE fee_type SET enabled = :enabled WHERE id = :id")
+    suspend fun enableFeeType(id: Long, enabled: Boolean)
+
+    /**
+     * Swaps a fee type with the one before or after it, if there is one. Numbers them all again, because nothing
+     * stops two of them from having the same `order`. Only inside [app.walletauto.CardEnricher.changeAndRecalculate].
+     */
+    @Transaction
+    suspend fun moveFeeType(id: Long, up: Boolean) {
+        val types = feeTypesNow().toMutableList()
+        val from = types.indexOfFirst { it.id == id }
+        val to = if (up) from - 1 else from + 1
+        if (from < 0 || to !in types.indices) return
+        types.add(to, types.removeAt(from))
+        types.forEachIndexed { index, type -> if (type.order != index + 1) update(type.copy(order = index + 1)) }
+    }
+
+    /** The default category of a new fee type, or null if Wallet has no `Charges, Fees`. */
+    @Query(FEE_CATEGORY)
+    suspend fun feeCategory(): String?
 
     @Query("SELECT EXISTS(SELECT 1 FROM sender WHERE address = :address AND enabled)")
     suspend fun isChosenSender(address: String): Boolean

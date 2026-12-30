@@ -206,6 +206,7 @@ private fun Menu(open: (route: String) -> Unit) {
                 "senders" to R.string.senders_title,
                 "links" to R.string.links_title,
                 "rules" to R.string.rules_title,
+                "fees" to R.string.fee_types_title,
                 "token" to R.string.token_title,
             )
             for ((route, title) in screens) {

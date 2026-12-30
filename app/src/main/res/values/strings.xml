@@ -194,4 +194,28 @@
     <string name="rule_preview_no_match">This rule matches none of the last %s messages.</string>
     <string name="rule_preview_empty">There are no messages from your chosen senders to try the rule on.</string>
     <string name="rule_preview_permission">Allow Messages in Permissions to try the rule on your last messages.</string>
+
+    <string name="fee_types_title">Fee types</string>
+    <string name="fee_types_why">A fee type calculates the fee of a card, and can turn it on by itself. If two of them fit the same card, the first one in this list is used. Changes apply to new cards, and to waiting cards whose fee you did not edit.</string>
+    <string name="fee_type_add">Add a fee type</string>
+    <string name="fee_type_edit">Edit the fee type</string>
+    <string name="fee_type_enable">Use the fee type: %s</string>
+    <string name="fee_type_name">Name</string>
+    <string name="fee_type_name_missing">Enter a name.</string>
+    <string name="fee_type_method">Calculation</string>
+    <string name="fee_type_percentage">Percentage of the amount</string>
+    <string name="fee_type_fixed">Fixed amount</string>
+    <string name="fee_type_manual">Typed on each card</string>
+    <string name="fee_type_rate">Percentage</string>
+    <string name="fee_type_rate_wrong">Enter a number from 0 to 100, such as 0.1, without a minus sign.</string>
+    <string name="fee_type_min">Minimum (optional)</string>
+    <string name="fee_type_max">Maximum (optional)</string>
+    <string name="fee_type_min_above_max">The minimum cannot be more than the maximum.</string>
+    <string name="fee_type_at_least">at least %s</string>
+    <string name="fee_type_at_most">at most %s</string>
+    <string name="fee_type_auto">Turns on by itself for</string>
+    <string name="fee_type_auto_none">Nothing. You add it on the card.</string>
+    <string name="fee_type_category_missing">Choose a category for this fee.</string>
+    <string name="fee_type_category_gone">The category was deleted or archived in Wallet. Choose another one.</string>
+    <string name="fee_type_labels_gone">A label was deleted or archived in Wallet. Choose the labels again.</string>
 </resources>
