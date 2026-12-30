@@ -14,6 +14,8 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import androidx.room.Upsert
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -47,9 +49,31 @@ abstract class WalletDatabase : RoomDatabase() {
         fun open(context: Context, name: String): WalletDatabase =
             Room.databaseBuilder(context, WalletDatabase::class.java, name)
                 .setJournalMode(JournalMode.TRUNCATE)
+                .addCallback(BuiltInFeeTypes)
                 .build()
     }
 }
+
+/**
+ * Adds the two built-in fee types to a table without any, in a new database and in one from before they existed.
+ * Fee types can be disabled but not deleted, so what the user makes of them is never reset.
+ */
+private object BuiltInFeeTypes : RoomDatabase.Callback() {
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT INTO fee_type (name, method, rate, minMinor, maxMinor, autoForTypes, labelIds, `order`, enabled) " +
+                "SELECT * FROM (SELECT 'InstaPay', 'PERCENTAGE', '0.1', 50, 2000, 'IPN_OUT', '[]', 1, 1 " +
+                "UNION ALL SELECT 'Other fee', 'MANUAL', NULL, NULL, NULL, '', '[]', 2, 1) " +
+                "WHERE NOT EXISTS (SELECT 1 FROM fee_type)",
+        )
+        db.execSQL(FIND_FEE_CATEGORY)
+    }
+}
+
+/** FEE-5. Leaves a category that is already set alone. */
+private const val FIND_FEE_CATEGORY =
+    "UPDATE fee_type SET categoryId = (SELECT id FROM wallet_cache WHERE kind = 'CATEGORY' AND NOT archived " +
+        "AND TRIM(name) = 'Charges, Fees' COLLATE NOCASE ORDER BY id LIMIT 1) WHERE categoryId IS NULL"
 
 @Dao
 interface WalletDao {
@@ -77,7 +101,8 @@ interface WalletDao {
 
     /**
      * Saves what [edit] makes of the card as it is now, so a change made meanwhile is not lost. Returns
-     * false, and saves nothing, if the card was deleted or is no longer pending.
+     * false, and saves nothing, if the card was deleted or is no longer pending. For an edit by the user, use
+     * [app.walletauto.CardEnricher.edit], which also recalculates the fee.
      */
     @Transaction
     suspend fun editPendingCard(id: Long, edit: (ReviewCard) -> ReviewCard): Boolean {
@@ -163,8 +188,20 @@ interface WalletDao {
     @Query("UPDATE rule SET `order` = :order WHERE id = :id")
     suspend fun setRuleOrder(id: Long, order: Int)
 
+    @Query("SELECT * FROM card_fee WHERE cardId = :cardId")
+    suspend fun fee(cardId: Long): CardFee?
+
+    @Upsert suspend fun save(fee: CardFee)
+
+    @Query("DELETE FROM card_fee WHERE cardId = :cardId")
+    suspend fun deleteFee(cardId: Long)
+
+    /** In the user's order. */
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
+
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate], like every change to a fee type. */
+    @Update suspend fun update(feeType: FeeType)
 
     @Query("SELECT EXISTS(SELECT 1 FROM sender WHERE address = :address AND enabled)")
     suspend fun isChosenSender(address: String): Boolean
@@ -235,7 +272,12 @@ interface WalletDao {
     suspend fun replaceWalletCache(items: List<WalletCacheItem>) {
         clearWalletCache()
         insert(items)
+        findFeeCategory()
     }
+
+    /** Only for [replaceWalletCache]. */
+    @Query(FIND_FEE_CATEGORY)
+    suspend fun findFeeCategory()
 
     /** Only for [replaceWalletCache]. */
     @Query("DELETE FROM wallet_cache")

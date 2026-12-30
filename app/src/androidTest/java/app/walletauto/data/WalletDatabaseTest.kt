@@ -121,8 +121,8 @@ class WalletDatabaseTest {
     @Test
     fun valuesSurviveReopening() {
         val feeType = FeeType(
-            id = 1, name = "InstaPay", method = FeeMethod.PERCENTAGE, rate = BigDecimal("0.1"),
-            minMinor = 50, maxMinor = 2000, autoForTypes = setOf(TransactionType.IPN_OUT), order = 1,
+            id = 3, name = "Foreign", method = FeeMethod.PERCENTAGE, rate = BigDecimal("2.75"), fixedMinor = 5,
+            minMinor = 50, maxMinor = 2000, autoForTypes = setOf(TransactionType.CC_PURCHASE), labelIds = setOf("l"), order = 3,
         )
         val saved = runBlocking {
             dao.insert(feeType)
@@ -137,7 +137,40 @@ class WalletDatabaseTest {
         db.close()
         db = WalletDatabase.open(context, NAME)
         assertEquals(saved, runBlocking { dao.card(saved.id) })
-        assertEquals(listOf(feeType), runBlocking { dao.feeTypes() })
+        assertEquals(builtIn + feeType, runBlocking { dao.feeTypes() })
+    }
+
+    private val builtIn = listOf(
+        FeeType(
+            id = 1, name = "InstaPay", method = FeeMethod.PERCENTAGE, rate = BigDecimal("0.1"),
+            minMinor = 50, maxMinor = 2000, autoForTypes = setOf(TransactionType.IPN_OUT), order = 1,
+        ),
+        FeeType(id = 2, name = "Other fee", method = FeeMethod.MANUAL, order = 2),
+    )
+
+    @Test
+    fun builtInFeeTypesAreAddedOnceAndNeverReset() {
+        assertEquals(builtIn, runBlocking { dao.feeTypes() })
+        val changed = listOf(builtIn[0].copy(name = "Mine", maxMinor = 3000, enabled = false), builtIn[1])
+        runBlocking { dao.update(changed[0]) }
+        db.close()
+        db = WalletDatabase.open(context, NAME)
+        assertEquals(changed, runBlocking { dao.feeTypes() })
+    }
+
+    @Test
+    fun theFeeCategoryIsFoundOnceTheListsHaveItAndAChoiceStays() = runBlocking {
+        fun category(id: String, name: String, archived: Boolean = false) = WalletCacheItem(CacheKind.CATEGORY, id, name, null, archived)
+        suspend fun categories() = dao.feeTypes().map { it.categoryId }
+        dao.replaceWalletCache(
+            listOf(category("c1", "Charges"), category("old", "Charges, Fees", true), WalletCacheItem(CacheKind.LABEL, "l", "Charges, Fees")),
+        )
+        assertEquals("the user has to choose", listOf(null, null), categories())
+        dao.update(dao.feeTypes()[1].copy(categoryId = "mine"))
+        dao.replaceWalletCache(listOf(category("c2", "Charges, Fees")))
+        assertEquals(listOf("c2", "mine"), categories())
+        dao.replaceWalletCache(listOf(category("c3", "Charges, Fees")))
+        assertEquals(listOf("c2", "mine"), categories())
     }
 
     /** Room checks the migrated tables against the current schema when it opens the file. */
@@ -152,6 +185,7 @@ class WalletDatabaseTest {
     fun migratesFromVersion2() {
         migrateFrom(
             2, "INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a', 'r')",
+            "INSERT INTO wallet_cache VALUES ('CATEGORY', 'c1', 'Charges, Fees', NULL, 0)",
             "INSERT INTO review_card (id, smsId, type, last4, accountId, labelIds, occurredAt, status, editedFields) " +
                 "VALUES (3, 7, 'ATM', '1111', 'x', '[]', 5, 'PENDING', 'ACCOUNT')",
         )
@@ -160,6 +194,7 @@ class WalletDatabaseTest {
             editedFields = setOf(CardField.ACCOUNT), linkNumber = false,
         )
         assertEquals(card, runBlocking { dao.card(3) })
+        assertEquals(builtIn.map { it.copy(categoryId = "c1") }, runBlocking { dao.feeTypes() })
     }
 
     private fun migrateFrom(version: Int, vararg inserts: String) {

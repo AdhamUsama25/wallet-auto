@@ -102,6 +102,7 @@ data class CardFee(
     val feeTypeId: Long? = null,
     val enabled: Boolean,
     val amountMinor: Long? = null,
+    /** Set by hand, whether to another value or to off, so nothing recalculates it. */
     val isManual: Boolean = false,
 )
 
@@ -116,6 +117,7 @@ data class FeeType(
     val minMinor: Long? = null,
     val maxMinor: Long? = null,
     val autoForTypes: Set<TransactionType> = emptySet(),
+    /** Null when `Charges, Fees` was not found: the user has to choose one, unless a later refresh finds it. */
     val categoryId: String? = null,
     val labelIds: Set<String> = emptySet(),
     val order: Int,

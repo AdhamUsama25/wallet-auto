@@ -2,6 +2,7 @@ package app.walletauto
 
 import app.walletauto.data.AccountMapping
 import app.walletauto.data.CardField
+import app.walletauto.data.CardWithSender
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.Rule
 import app.walletauto.data.WalletDao
@@ -10,10 +11,22 @@ import javax.inject.Inject
 /** Fills in what the message itself does not say. */
 class CardEnricher @Inject constructor(private val dao: WalletDao) {
     /**
-     * [card] with its account selected and the rules applied, except for what the user edited by hand. Call
-     * it inside the transaction that saves the card, or a link or rule changed in between would be missed.
+     * Gives a pending card its account, what the rules say and its fee, except for what the user edited by hand. Call
+     * it inside the transaction that saves the card, or a link, rule or fee type changed in between would be missed.
      */
-    suspend fun enrich(card: ReviewCard, sender: String): ReviewCard = enrich(card, sender, usableRules())
+    suspend fun recalculate(cardId: Long) {
+        recalculate(dao.pendingCardsWithSender().filter { it.card.id == cardId })
+    }
+
+    /** [WalletDao.editPendingCard], with everything that depends on the edited fields following in the same transaction. */
+    suspend fun edit(cardId: Long, edit: (ReviewCard) -> ReviewCard): Boolean {
+        var saved = false
+        dao.inTransaction {
+            saved = dao.editPendingCard(cardId, edit)
+            if (saved) recalculate(cardId)
+        }
+        return saved
+    }
 
     private suspend fun enrich(card: ReviewCard, sender: String, rules: List<Rule>): ReviewCard {
         val withRules = applyRules(card, rules)
@@ -28,8 +41,8 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
     }
 
     /**
-     * The way to make any change that [enrich] depends on: to a link, a sender's default account or a
-     * rule. Pending cards follow in the same transaction. If [change] fails, for example because the
+     * The way to make any change that [recalculate] depends on: to a link, a sender's default account, a
+     * rule or a fee type. Pending cards follow in the same transaction. If [change] fails, for example because the
      * number is already linked for that sender, nothing is changed.
      */
     suspend fun changeAndRecalculate(change: suspend WalletDao.() -> Unit) = dao.inTransaction { apply(change) }
@@ -53,10 +66,19 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
     /** Returns how many cards it updated. */
     private suspend fun apply(change: suspend WalletDao.() -> Unit): Int {
         dao.change()
+        return recalculate(dao.pendingCardsWithSender())
+    }
+
+    private suspend fun recalculate(cards: List<CardWithSender>): Int {
         val rules = usableRules()
-        return dao.pendingCardsWithSender().count { (card, sender) ->
+        val feeTypes = dao.feeTypes()
+        return cards.count { (card, sender) ->
             val enriched = enrich(card, sender, rules)
-            (enriched != card).also { if (it) dao.update(enriched) }
+            val oldFee = dao.fee(card.id)
+            val fee = feeOf(enriched, feeTypes, oldFee)
+            if (enriched != card) dao.update(enriched)
+            if (fee != oldFee) if (fee == null) dao.deleteFee(card.id) else dao.save(fee)
+            enriched != card || fee != oldFee
         }
     }
 

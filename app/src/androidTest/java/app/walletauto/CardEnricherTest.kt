@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.AccountMapping
 import app.walletauto.data.CacheKind
+import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
 import app.walletauto.data.MappingKind
@@ -288,6 +289,76 @@ class CardEnricherTest {
         assertEquals(listOf("food", setOf("l1"), "n"), card(atm("3333")).run { listOf(categoryId, labelIds, note) })
     }
 
+    /** T3, T6, T15, T17 and T18, for the fee only. */
+    @Test
+    fun onlyAnOutgoingTransferArrivesWithAFee() {
+        assertEquals(CardFee(1, 1, enabled = true, amountMinor = 125), fee(transfer("1111")))
+        assertEquals(50L, fee(transfer("1111", "20.00"))?.amountMinor)
+        val others = listOf(
+            "يرجى العلم انه تم تنفيذ تحويل لحظي بمبلغ 3000.00 جم إلى حسابك المنتهي بـ ********1111 من TEST SENDER NAME " +
+                "برقم مرجعي e5f6a7b8 بتاريخ 27-12-2026 10:15 للمزيد، برجاء الاتصال بـ 19666" to TransactionType.IPN_IN,
+            "تم خصم مبلغ  EGP 60.00 من بطاقة الخصم المباشر المنتهية بـ **3333 عند SAMPLE GROCERY في 18/12/26 18:34 ، " +
+                "الرصيد المتاح 500.00 EGP" to TransactionType.DEBIT_PURCHASE,
+            "New kind of message, EGP 500.00" to TransactionType.NOT_UNDERSTOOD,
+        ).map { (text, type) -> ingest(text) to type } + (atm("3333") to TransactionType.ATM)
+        for ((id, type) in others) assertEquals(type to null, card(id).type to fee(id))
+    }
+
+    /** The second half is T4. */
+    @Test
+    fun anEditOfTheAmountRecalculatesTheFeeUnlessItWasSetByHand() {
+        change {
+            addRule(Rule(order = 0, transactionType = TransactionType.IPN_OUT, categoryId = "c", noteTemplate = "{amount}"))
+        }
+        val id = transfer("1111")
+        edit(id, CardDraft(amount = "3000"))
+        assertEquals(listOf(300L, "3000.00", "c"), listOf(fee(id)?.amountMinor, card(id).note, card(id).categoryId))
+        edit(id, CardDraft(note = "mine"))
+        edit(id, CardDraft(amount = "4000"))
+        assertEquals(400L to "mine", fee(id)?.amountMinor to card(id).note)
+
+        val byHand = CardFee(id, 1, enabled = true, amountMinor = 200, isManual = true)
+        runBlocking { db.dao().save(byHand) }
+        edit(id, CardDraft(amount = "50000"))
+        edit(id, CardDraft(type = TransactionType.ATM))
+        change { update(feeTypes()[0].copy(minMinor = 1_000)) }
+        assertEquals(-5_000_000L to byHand, card(id).amountMinor to fee(id))
+    }
+
+    @Test
+    fun aNewTypeTurnsTheFeeOffAndOnAgain() {
+        val id = transfer("1111")
+        edit(id, CardDraft(type = TransactionType.IPN_IN))
+        assertNull(fee(id))
+        edit(id, CardDraft(type = TransactionType.IPN_OUT))
+        assertEquals(125L, fee(id)?.amountMinor)
+        runBlocking { db.dao().editPendingCard(id) { it.copy(status = CardStatus.QUEUED) } }
+        assertEquals(false, runBlocking { enricher.edit(id, CardDraft(amount = "9")::applyTo) })
+        assertEquals(125L, fee(id)?.amountMinor)
+    }
+
+    @Test
+    fun aChangedFeeTypeUpdatesPendingCardsAndADisabledOneIsNeverUsed() {
+        val pending = transfer("1111")
+        val accepted = transfer("1111")
+        atm("3333")
+        runBlocking { db.dao().editPendingCard(accepted) { it.copy(status = CardStatus.QUEUED) } }
+        val instaPay = runBlocking { db.dao().feeTypes() }[0]
+        assertEquals(1, runBlocking { enricher.countAffected { update(instaPay.copy(minMinor = 700)) } })
+        assertEquals("counting saves nothing", 125L, fee(pending)?.amountMinor)
+        change { update(instaPay.copy(minMinor = 700)) }
+        assertEquals(listOf(700L, 125L), listOf(pending, accepted).map { fee(it)?.amountMinor })
+
+        change { update(instaPay.copy(enabled = false)) }
+        assertEquals(listOf(null, 125L), listOf(pending, accepted).map { fee(it)?.amountMinor })
+        edit(pending, CardDraft(amount = "3000"))
+        assertEquals(listOf(null, null), listOf(pending, transfer("1111")).map(::fee))
+    }
+
+    private fun edit(id: Long, draft: CardDraft) = assertEquals(true, runBlocking { enricher.edit(id, draft::applyTo) })
+
+    private fun fee(id: Long) = runBlocking { db.dao().fee(id) }
+
     private fun rule(
         name: String, category: String? = null, labels: Set<String> = emptySet(), note: String? = null,
     ): Rule {
@@ -308,9 +379,10 @@ class CardEnricherTest {
         ingest("تم سحب مبلغ  EGP 1000.00  من بطاقة الخصم المباشر المنتهية بـ **$digits من SAMPLE ATM CAIRO " +
             "في 27/12/26 23:53 ، الرصيد المتاح EGP 400.00")
 
-    private fun transfer(digits: String) =
-        ingest("يرجى العلم انه تم تنفيذ تحويل لحظي بمبلغ 1250.00 جم من حسابك المنتهي بـ ********$digits " +
-            "برقم مرجعي a1b2c3d4 بتاريخ 28-12-2026 14:05 للمزيد، برجاء الاتصال بـ 19666")
+    /** Each with its own reference number except the first, or the later ones would be duplicates. */
+    private fun transfer(digits: String, amount: String = "1250.00") =
+        ingest("يرجى العلم انه تم تنفيذ تحويل لحظي بمبلغ $amount جم من حسابك المنتهي بـ ********$digits " +
+            "برقم مرجعي ${if (sent == SENT) "a1b2c3d4" else "ref$sent"} بتاريخ 28-12-2026 14:05 للمزيد، برجاء الاتصال بـ 19666")
 
     private fun ingest(text: String): Long {
         val at = synchronized(this) { ++sent }

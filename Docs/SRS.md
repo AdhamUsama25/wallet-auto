@@ -307,15 +307,15 @@ The Room database is the source of truth inside the app. Amounts are stored as w
 | `sms_message` | id, sender, body, sentAt, receivedAt, fingerprint, refHash | `fingerprint` and `refHash` are unique. Deleted with its card |
 | `processed_fingerprint` | hash, processedAt | Holds no message data. Deleted after 30 days, once the next scan cannot reach the message |
 | `review_card` | id, smsId, type, amountMinor, currency, merchant, last4, refNumber, bodyTime, accountId, categoryId, labelIds, note, occurredAt, status, editedFields, linkNumber | One card per message |
-| `card_fee` | cardId, feeTypeId, enabled, amountMinor, isManual | One row per card |
-| `fee_type` | id, name, method, rate, fixedMinor, minMinor, maxMinor, autoForTypes, categoryId, labelIds, order, enabled | `method` is percentage, fixed or manual |
+| `card_fee` | cardId, feeTypeId, enabled, amountMinor, isManual | At most one row per card. No row means no fee |
+| `fee_type` | id, name, method, rate, fixedMinor, minMinor, maxMinor, autoForTypes, categoryId, labelIds, order, enabled | `method` is percentage, fixed or manual. An empty `categoryId` means the user still has to choose one |
 | `outbox_item` | id, cardId, kind, payload, status, walletRecordId, attempts, lastError | Unique on cardId and kind (`MAIN` or `FEE`) |
 | `account_mapping` | id, sender, kind, digits, label, accountId | Unique on sender and digits |
 | `rule` | id, order, operator, pattern, transactionType, categoryId, labelIds, noteTemplate, enabled | `order` is unique |
 | `sender` | address, bankName, defaultAccountId, enabled | `address` is unique |
 | `wallet_cache` | Local copy of accounts, categories and labels | Refreshed from the API |
 
-`editedFields` records which fields the user edited by hand. RULE-5, MAP-8 and FEE-3 rely on it. `linkNumber` keeps the choice of MAP-4 until acceptance.
+`editedFields` records which fields the user edited by hand. RULE-5 and MAP-8 rely on it. FEE-3 relies on `isManual` in `card_fee`. `linkNumber` keeps the choice of MAP-4 until acceptance.
 
 ## Permissions, security and quality
 

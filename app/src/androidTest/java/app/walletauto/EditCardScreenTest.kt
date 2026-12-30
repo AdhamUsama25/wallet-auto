@@ -29,6 +29,7 @@ import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
 import app.walletauto.data.MappingKind
 import app.walletauto.data.ReviewCard
+import app.walletauto.data.Rule as CardRule
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
@@ -263,7 +264,11 @@ class EditCardScreenTest {
         show { it.copy(accountId = "a2") }
         rule.onNodeWithText("Closed").assertIsDisplayed() // archived, but still named
         type(R.string.card_note, "mine")
-        runBlocking { db.dao().editPendingCard(cardId) { it.copy(categoryId = "c1", accountId = null) } }
+        runBlocking {
+            CardEnricher(db.dao()).changeAndRecalculate {
+                addRule(CardRule(order = 0, transactionType = TransactionType.CC_PURCHASE, categoryId = "c1"))
+            }
+        }
         rule.waitUntilExactlyOneExists(hasText("Food"), 5_000)
         rule.onNodeWithContentDescription(context.getString(R.string.edit_remove, text(R.string.card_category)))
             .performScrollTo().performClick()
@@ -272,6 +277,14 @@ class EditCardScreenTest {
         val card = card()!!
         assertEquals(listOf("c1", null, "mine"), listOf(card.categoryId, card.accountId, card.note))
         assertEquals(setOf(CardField.NOTE), card.editedFields)
+    }
+
+    @Test
+    fun savingANewAmountRecalculatesTheFee() {
+        show { it.copy(type = TransactionType.IPN_OUT) }
+        type(R.string.edit_amount, "3000")
+        save()
+        assertEquals(300L, runBlocking { db.dao().fee(cardId) }?.amountMinor)
     }
 
     @Test
@@ -322,7 +335,7 @@ class EditCardScreenTest {
 
     private fun reopen() {
         rule.runOnUiThread {
-            viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao())
+            viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao(), CardEnricher(db.dao()))
             closed = false
         }
         rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_save)), 5_000)

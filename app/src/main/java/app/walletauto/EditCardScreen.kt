@@ -69,7 +69,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class EditCardViewModel @Inject constructor(savedState: SavedStateHandle, private val dao: WalletDao) : ViewModel() {
+class EditCardViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    dao: WalletDao,
+    private val enricher: CardEnricher,
+) : ViewModel() {
     private val cardId: Long = checkNotNull(savedState["cardId"])
 
     /** Null until loaded, then empty if the card was deleted or is no longer pending. */
@@ -82,7 +86,7 @@ class EditCardViewModel @Inject constructor(savedState: SavedStateHandle, privat
         private set
 
     /** If the card is gone, [card] says so and nothing is saved. */
-    fun save(draft: CardDraft) = viewModelScope.launch { saved = dao.editPendingCard(cardId, draft::applyTo) }
+    fun save(draft: CardDraft) = viewModelScope.launch { saved = enricher.edit(cardId, draft::applyTo) }
 }
 
 private enum class Dialog { MESSAGE, ACCOUNT, CATEGORY, LABELS, DATE, TIME }

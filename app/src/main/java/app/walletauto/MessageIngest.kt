@@ -43,9 +43,12 @@ class MessageIngest @Inject constructor(
             fingerprint = fingerprint(sender, knownSentAt ?: 0, normalize(text)),
             refHash = parsed?.refNumber?.let { refHash(sender, parsed.last4, parsed.amountMinor < 0, it) },
         )
-        return dao.insertIfNew(message) { smsId ->
-            enricher.enrich(cardOf(parsed, smsId, messageTime(knownSentAt, receivedAt)), sender)
+        var cardId: Long? = null
+        dao.inTransaction {
+            cardId = dao.insertIfNew(message) { smsId -> cardOf(parsed, smsId, messageTime(knownSentAt, receivedAt)) }
+                ?.also { enricher.recalculate(it) }
         }
+        return cardId
     }
 
     /**
