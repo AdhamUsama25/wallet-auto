@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -25,6 +26,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -76,6 +78,7 @@ class EditCardViewModel @Inject constructor(savedState: SavedStateHandle, privat
     val card = dao.pendingCards().map { cards -> cards.filter { it.card.id == cardId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val links = dao.links().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var saved by mutableStateOf(false)
         private set
@@ -106,6 +109,7 @@ fun EditCardScreen(
 
     val found = viewModel.card.collectAsStateWithLifecycle().value ?: return
     val names by viewModel.names.collectAsStateWithLifecycle()
+    val links by viewModel.links.collectAsStateWithLifecycle()
     val item = found.firstOrNull()
     if (item == null) {
         Column(modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
@@ -220,7 +224,19 @@ fun EditCardScreen(
 
             val account = draft.account ?: card.accountId.orEmpty()
             val category = draft.category ?: card.categoryId.orEmpty()
-            PickRow(R.string.card_account, CacheKind.ACCOUNT, idSet(account), Dialog.ACCOUNT) { change(draft.copy(account = "")) }
+            PickRow(R.string.card_account, CacheKind.ACCOUNT, idSet(account), Dialog.ACCOUNT) {
+                change(draft.copy(account = "", linkNumber = false))
+            }
+            val digits = card.last4
+            if (digits != null && draft.accountPicked(card) && links?.none { it.digits == digits } == true) {
+                val on = draft.linkNumber ?: card.linkNumber
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.edit_link)) },
+                    Modifier.toggleable(on, role = Role.Switch) { change(draft.copy(linkNumber = it)) },
+                    supportingContent = { Text(stringResource(R.string.edit_link_hint, digits)) },
+                    trailingContent = { Switch(on, null) },
+                )
+            }
             PickRow(R.string.card_category, CacheKind.CATEGORY, idSet(category), Dialog.CATEGORY) {
                 change(draft.copy(category = ""))
             }

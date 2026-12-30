@@ -88,6 +88,7 @@
     <string name="card_labels">الوسوم</string>
     <string name="card_note">الوصف</string>
     <string name="card_unknown_name">اسم غير معروف</string>
+    <string name="card_no_account">غير مكتملة: اختر حسابًا</string>
     <string name="card_time_changed">تم تغيير الوقت يدويًا</string>
 
     <string name="edit_title">تعديل البطاقة</string>
@@ -100,6 +101,8 @@
     <string name="edit_sender">المرسل</string>
     <string name="edit_not_set">لم يتم الاختيار</string>
     <string name="edit_remove">إزالة: %s</string>
+    <string name="edit_link">ربط هذا الرقم بهذا الحساب</string>
+    <string name="edit_link_hint">ينتهي الرقم بـ %s. يُحفظ الربط عند قبول البطاقة.</string>
     <string name="edit_time">الوقت</string>
     <string name="edit_change_date">تغيير التاريخ</string>
     <string name="edit_change_time">تغيير الوقت</string>

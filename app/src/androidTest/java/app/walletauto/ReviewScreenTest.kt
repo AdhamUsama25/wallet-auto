@@ -178,6 +178,8 @@ class ReviewScreenTest {
     @Test
     fun theCardShowsItsDetailsByNameAndOpensForEditing() {
         val id = add("SHOP")
+        show()
+        waitFor(R.string.card_no_account)
         runBlocking {
             db.dao().replaceWalletCache(
                 listOf(
@@ -193,8 +195,8 @@ class ReviewScreenTest {
                 )
             }
         }
-        show()
         waitFor("Account: Closed")
+        rule.onNodeWithText(text(R.string.card_no_account)).assertDoesNotExist()
         node("Category: Food").assertIsDisplayed()
         node("Labels: Home and " + text(R.string.card_unknown_name)).assertIsDisplayed()
         node("Description: My note").assertIsDisplayed()

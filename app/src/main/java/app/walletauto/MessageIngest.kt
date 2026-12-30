@@ -19,6 +19,7 @@ import kotlin.time.Duration.Companion.days
 /** The only way a message becomes a card, for both the live receiver and the inbox scan. */
 class MessageIngest @Inject constructor(
     private val dao: WalletDao,
+    private val enricher: CardEnricher,
     // Lazy, so that injecting this on the main thread does not load the templates there.
     private val parser: Lazy<SmsParser>,
 ) {
@@ -43,7 +44,7 @@ class MessageIngest @Inject constructor(
             refHash = parsed?.refNumber?.let { refHash(sender, parsed.last4, parsed.amountMinor < 0, it) },
         )
         return dao.insertIfNew(message) { smsId ->
-            ReviewCard(
+            val card = ReviewCard(
                 smsId = smsId,
                 type = parsed?.type ?: TransactionType.NOT_UNDERSTOOD,
                 amountMinor = parsed?.amountMinor,
@@ -54,6 +55,7 @@ class MessageIngest @Inject constructor(
                 bodyTime = parsed?.bodyTime(),
                 occurredAt = messageTime(knownSentAt, receivedAt),
             )
+            enricher.enrich(card, sender)
         }
     }
 

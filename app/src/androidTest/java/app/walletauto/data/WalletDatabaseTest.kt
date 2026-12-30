@@ -143,9 +143,29 @@ class WalletDatabaseTest {
     /** Room checks the migrated tables against the current schema when it opens the file. */
     @Test
     fun migratesFromVersion1() {
+        migrateFrom(1, "INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a')")
+        assertEquals("7", firstValue("SELECT id FROM sms_message WHERE fingerprint = 'a' AND refHash IS NULL"))
+        assertEquals(true, runBlocking { dao.isChosenSender("CIB") })
+    }
+
+    @Test
+    fun migratesFromVersion2() {
+        migrateFrom(
+            2, "INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a', 'r')",
+            "INSERT INTO review_card (id, smsId, type, last4, accountId, labelIds, occurredAt, status, editedFields) " +
+                "VALUES (3, 7, 'ATM', '1111', 'x', '[]', 5, 'PENDING', 'ACCOUNT')",
+        )
+        val card = ReviewCard(
+            id = 3, smsId = 7, type = TransactionType.ATM, last4 = "1111", accountId = "x", occurredAt = 5,
+            editedFields = setOf(CardField.ACCOUNT), linkNumber = false,
+        )
+        assertEquals(card, runBlocking { dao.card(3) })
+    }
+
+    private fun migrateFrom(version: Int, vararg inserts: String) {
         db.close()
         context.deleteDatabase(NAME)
-        val schema = javaClass.classLoader!!.getResource("app.walletauto.data.WalletDatabase/1.json")!!.readText()
+        val schema = javaClass.classLoader!!.getResource("app.walletauto.data.WalletDatabase/$version.json")!!.readText()
             .let { JSONObject(it).getJSONObject("database") }
         context.openOrCreateDatabase(NAME, Context.MODE_PRIVATE, null).use { old ->
             for (table in schema.getJSONArray("entities").objects()) {
@@ -154,13 +174,11 @@ class WalletDatabaseTest {
             }
             val setup = schema.getJSONArray("setupQueries")
             (0 until setup.length()).forEach { old.execSQL(setup.getString(it)) }
-            old.execSQL("INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a')")
+            inserts.forEach(old::execSQL)
             old.execSQL("INSERT INTO sender VALUES ('CIB', NULL, NULL, 1)")
-            old.version = 1
+            old.version = version
         }
         db = WalletDatabase.open(context, NAME)
-        assertEquals("7", firstValue("SELECT id FROM sms_message WHERE fingerprint = 'a' AND refHash IS NULL"))
-        assertEquals(true, runBlocking { dao.isChosenSender("CIB") })
     }
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)

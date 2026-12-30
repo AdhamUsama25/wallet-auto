@@ -24,8 +24,11 @@ import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 
 @Database(
-    version = 2,
-    autoMigrations = [AutoMigration(1, 2)], // adds sms_message.refHash
+    version = 3,
+    autoMigrations = [
+        AutoMigration(1, 2), // adds sms_message.refHash
+        AutoMigration(2, 3), // adds review_card.linkNumber
+    ],
     entities = [
         SmsMessage::class, ProcessedFingerprint::class, ReviewCard::class, CardFee::class, FeeType::class,
         OutboxItem::class, AccountMapping::class, Rule::class, Sender::class, WalletCacheItem::class,
@@ -82,8 +85,31 @@ interface WalletDao {
         return true
     }
 
-    /** Only for [editPendingCard]: it writes every column. */
+    /** Only inside the transaction that read the card: it writes every column. */
     @Update suspend fun update(card: ReviewCard)
+
+    /** For a transaction that needs more than this class. Another call inside [block] takes part in it. */
+    @Transaction
+    suspend fun inTransaction(block: suspend () -> Unit) = block()
+
+    /** For recalculating them inside a transaction. A screen uses [pendingCards]. */
+    @Query(
+        "SELECT review_card.*, sender FROM review_card JOIN sms_message ON sms_message.id = smsId " +
+            "WHERE status = 'PENDING'",
+    )
+    suspend fun pendingCardsWithSender(): List<CardWithSender>
+
+    @Query("SELECT * FROM account_mapping")
+    fun links(): Flow<List<AccountMapping>>
+
+    @Query("SELECT * FROM account_mapping WHERE digits = :digits")
+    suspend fun linksOf(digits: String): List<AccountMapping>
+
+    /** Only inside [app.walletauto.CardEnricher.changeLinks], like every change to a link. */
+    @Update suspend fun update(link: AccountMapping)
+
+    @Query("SELECT defaultAccountId FROM sender WHERE address = :address")
+    suspend fun defaultAccount(address: String): String?
 
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
@@ -113,11 +139,11 @@ interface WalletDao {
 
     /**
      * Saves a message with its card and returns the card ID, or null if the message is a duplicate.
-     * [card] makes the card from the new message ID. Transactions run one at a time, so two calls
-     * cannot both pass the check, and the unique indices would stop them if they did.
+     * [card] makes the card from the new message ID, inside the transaction. Transactions run one at a
+     * time, so two calls cannot both pass the check, and the unique indices would stop them if they did.
      */
     @Transaction
-    suspend fun insertIfNew(message: SmsMessage, card: (Long) -> ReviewCard): Long? =
+    suspend fun insertIfNew(message: SmsMessage, card: suspend (Long) -> ReviewCard): Long? =
         if (isKnown(listOfNotNull(message.fingerprint, message.refHash))) null else insert(card(insert(message)))
 
     /** Deletes the card with its message, fee and outbox items, and keeps only the message's hashes. */

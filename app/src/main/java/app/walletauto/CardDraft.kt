@@ -29,6 +29,7 @@ data class CardDraft(
     val labels: Set<String>? = null,
     val note: String? = null,
     val occurredAt: Long? = null,
+    val linkNumber: Boolean? = null,
 ) : Serializable {
     /** A field put back to what [card] holds counts as untouched again. */
     fun withoutUnchanged(card: ReviewCard) = CardDraft(
@@ -40,7 +41,14 @@ data class CardDraft(
         labels.takeIf { it != card.labelIds },
         note.takeIf { it != card.note.orEmpty() },
         occurredAt.takeIf { it != card.occurredAt },
+        linkNumber.takeIf { it != card.linkNumber },
     )
+
+    /** Whether the account is one the user picked. Only then can the number be linked to it (MAP-4). */
+    fun accountPicked(card: ReviewCard): Boolean {
+        val id = changed(account, card.accountId)
+        return id != null && (id != card.accountId || CardField.ACCOUNT in card.editedFields)
+    }
 
     /** What stops saving: a string resource for each wrong field, in the order of the screen. */
     fun problems(card: ReviewCard, now: Long): Map<CardField, Int> = buildMap {
@@ -77,6 +85,7 @@ data class CardDraft(
             labelIds = labels ?: card.labelIds,
             note = changed(note, card.note),
             occurredAt = occurredAt ?: card.occurredAt,
+            linkNumber = (linkNumber ?: card.linkNumber) && accountPicked(card),
         )
         val fields = buildSet {
             // A new type may turn the sign, but that is not an edit of the amount.

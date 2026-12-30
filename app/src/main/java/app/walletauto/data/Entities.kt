@@ -1,5 +1,6 @@
 package app.walletauto.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -73,6 +74,8 @@ data class ReviewCard(
     val occurredAt: Long,
     val status: CardStatus = CardStatus.PENDING,
     val editedFields: Set<CardField> = emptySet(),
+    /** MAP-4: link [last4] to [accountId] on acceptance, if the number is still not linked by then. */
+    @ColumnInfo(defaultValue = "0") val linkNumber: Boolean = false,
 )
 
 /** A card with the original text and times of its message. */
@@ -80,6 +83,8 @@ data class PendingCard(@Embedded val card: ReviewCard, val body: String, val sen
     /** What `occurredAt` was before any edit by hand. */
     val messageTime get() = messageTime(sentAt, receivedAt)
 }
+
+data class CardWithSender(@Embedded val card: ReviewCard, val sender: String)
 
 /** R6: when the message was sent, or received if the sent time is missing or cannot be right. */
 fun messageTime(sentAt: Long?, receivedAt: Long): Long = sentAt?.takeIf { it <= receivedAt } ?: receivedAt

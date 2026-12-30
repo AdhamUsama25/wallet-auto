@@ -48,7 +48,7 @@ class MessageIngestTest {
         context.deleteDatabase(NAME)
         db = WalletDatabase.open(context, NAME)
         val parser = SmsParser.open(context)
-        messages = MessageIngest(db.dao()) { parser }
+        messages = MessageIngest(db.dao(), CardEnricher(db.dao())) { parser }
         runBlocking {
             db.dao().insert(Sender("CIB"))
             db.dao().insert(Sender("OFF", enabled = false))

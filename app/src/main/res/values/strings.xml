@@ -88,6 +88,7 @@
     <string name="card_labels">Labels</string>
     <string name="card_note">Description</string>
     <string name="card_unknown_name">Unknown name</string>
+    <string name="card_no_account">Incomplete: choose an account</string>
     <string name="card_time_changed">Time changed by hand</string>
 
     <string name="edit_title">Edit card</string>
@@ -100,6 +101,8 @@
     <string name="edit_sender">Sender</string>
     <string name="edit_not_set">Not chosen</string>
     <string name="edit_remove">Remove: %s</string>
+    <string name="edit_link">Link this number to this account</string>
+    <string name="edit_link_hint">The number ends in %s. The link is saved when you accept the card.</string>
     <string name="edit_time">Time</string>
     <string name="edit_change_date">Change the date</string>
     <string name="edit_change_time">Change the time</string>

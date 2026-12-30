@@ -224,6 +224,7 @@ private fun CardItem(
             }
             if (card.merchant != null) Text(type, style = MaterialTheme.typography.bodyMedium)
             if (notUnderstood) MessageText(item.body, maxLines = 4)
+            if (card.accountId == null) Text(stringResource(R.string.card_no_account), color = colors.error)
             Detail(R.string.card_account, namesOf(names, CacheKind.ACCOUNT, setOfNotNull(card.accountId)))
             Detail(R.string.card_category, namesOf(names, CacheKind.CATEGORY, setOfNotNull(card.categoryId)))
             Detail(R.string.card_labels, namesOf(names, CacheKind.LABEL, card.labelIds))

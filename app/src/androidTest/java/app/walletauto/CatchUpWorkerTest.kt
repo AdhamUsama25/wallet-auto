@@ -241,7 +241,7 @@ class CatchUpWorkerTest {
     private fun scan(onMessage: () -> Unit = {}) =
         runBlocking { InboxScan(context, db.dao(), ingest(onMessage), settings, CardNotifications(context, db)).run() }
 
-    private fun ingest(onMessage: () -> Unit = {}) = MessageIngest(db.dao()) {
+    private fun ingest(onMessage: () -> Unit = {}) = MessageIngest(db.dao(), CardEnricher(db.dao())) {
         onMessage()
         parser
     }

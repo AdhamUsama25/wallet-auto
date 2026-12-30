@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -21,15 +23,18 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.walletauto.data.AccountMapping
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
+import app.walletauto.data.MappingKind
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDatabase
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -111,6 +116,50 @@ class EditCardScreenTest {
         for (shown in listOf(text(R.string.type_ipn_in), "Everyday", "Food", "Home and Work")) {
             rule.onNodeWithText(shown, substring = true).performScrollTo().assertIsDisplayed()
         }
+    }
+
+    /** MAP-4. The choice is saved with the card, and the link itself only on acceptance. */
+    @Test
+    fun anUnlinkedNumberCanBeLinkedToThePickedAccount() {
+        show { it.copy(last4 = "1111") }
+        node(R.string.edit_link).assertDoesNotExist()
+        choose(R.string.card_account, "Everyday")
+        node(R.string.edit_link).performScrollTo().assertIsOff().performClick().assertIsOn()
+        restoration.emulateSavedInstanceStateRestore()
+        node(R.string.edit_link).assertIsOn()
+        save()
+        assertEquals(true, card()?.linkNumber)
+        assertEquals(emptyList<AccountMapping>(), runBlocking { db.dao().links().first() })
+
+        reopen()
+        node(R.string.edit_link).performScrollTo().assertIsOn()
+        rule.onNodeWithContentDescription(context.getString(R.string.edit_remove, text(R.string.card_account)))
+            .performScrollTo().performClick()
+        node(R.string.edit_link).assertDoesNotExist()
+        choose(R.string.card_account, "Everyday")
+        node(R.string.edit_link).assertIsOff()
+        save()
+        assertEquals(false, card()?.linkNumber)
+    }
+
+    @Test
+    fun theLinkOptionIsOnlyForAnUnlinkedNumberAndAPickedAccount() {
+        show { it.copy(last4 = "1111", accountId = "a2") } // selected by the app
+        rule.onNodeWithText("Closed").assertIsDisplayed()
+        node(R.string.edit_link).assertDoesNotExist()
+        choose(R.string.card_account, "Everyday")
+        node(R.string.edit_link).assertExists()
+        runBlocking {
+            db.dao().insert(AccountMapping(kind = MappingKind.DEBIT_CARD, digits = "1111", accountId = "a2"))
+        }
+        rule.waitUntilDoesNotExist(hasText(text(R.string.edit_link)), 5_000)
+    }
+
+    @Test
+    fun aCardWithoutANumberHasNoLinkOption() {
+        show()
+        choose(R.string.card_account, "Everyday")
+        node(R.string.edit_link).assertDoesNotExist()
     }
 
     @Test

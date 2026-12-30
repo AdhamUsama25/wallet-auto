@@ -51,6 +51,19 @@ class CardDraftTest {
     }
 
     @Test
+    fun `the link choice is kept only with an account the user picked`() {
+        val on = CardDraft(linkNumber = true)
+        assertEquals(false, on.applyTo(card).linkNumber) // the app selected this account
+        val linked = on.copy(account = "a2").applyTo(card)
+        assertEquals(true, linked.linkNumber)
+        assertEquals(setOf(CardField.NOTE, CardField.ACCOUNT), linked.editedFields)
+        assertEquals(true, CardDraft(account = "a3").applyTo(linked).linkNumber)
+        assertEquals(false, CardDraft(account = "").applyTo(linked).linkNumber)
+        assertEquals(false, CardDraft(linkNumber = false).applyTo(linked).linkNumber)
+        assertEquals(CardDraft(), on.withoutUnchanged(linked))
+    }
+
+    @Test
     fun `the type decides the sign`() {
         val refund = CardDraft(type = TransactionType.CC_REFUND)
         assertEquals(125_000L, refund.applyTo(card).amountMinor)
