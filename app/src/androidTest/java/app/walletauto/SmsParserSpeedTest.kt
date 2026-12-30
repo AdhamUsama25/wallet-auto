@@ -17,7 +17,7 @@ class SmsParserSpeedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val message = "تم سحب مبلغ EGP 1000.00 من بطاقة الخصم المباشر المنتهية بـ **3333 من SAMPLE ATM CAIRO في 27/12/26 23:53"
         val duration = measureTime {
-            assertNotNull(SmsParser.open(context).parse("CIB", normalize(message)))
+            assertNotNull(SmsParser.open(context).parse("CIB", message))
         }
         Log.i("SmsParserSpeedTest", "load and parse took $duration")
         assertTrue("took $duration", duration.inWholeMilliseconds < 500)

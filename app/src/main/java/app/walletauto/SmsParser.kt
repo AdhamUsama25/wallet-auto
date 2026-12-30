@@ -2,7 +2,20 @@ package app.walletauto
 
 import android.content.Context
 import app.walletauto.data.TransactionType
+import java.time.DateTimeException
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.minutes
 import org.json.JSONObject
+
+sealed interface SmsResult
+
+/** Has an amount but fits no template. [text] is the message exactly as it arrived. */
+data class NotUnderstood(val text: String) : SmsResult
 
 data class ParsedSms(
     val templateId: String,
@@ -16,6 +29,35 @@ data class ParsedSms(
     /** As written in the message, such as "28-12-2026" or "26/12/26". */
     val date: String?,
     val time: String?,
+) : SmsResult {
+    /** The written date and time as epoch milliseconds. Null if missing or in a format not listed in [WRITTEN]. */
+    fun bodyTime(zone: ZoneId = ZoneId.systemDefault()): Long? = try {
+        LocalDateTime.parse("$date $time", WRITTEN).atZone(zone).toInstant().toEpochMilli()
+    } catch (_: DateTimeException) {
+        null
+    }
+}
+
+private val WRITTEN = DateTimeFormatter.ofPattern("[dd-MM-uuuu][dd/MM/uu] HH:mm", Locale.ROOT)
+    .withResolverStyle(ResolverStyle.STRICT)
+
+/** SMS-10. Never for refunds: their text holds the time of the original purchase. */
+fun timeDiffers(type: TransactionType, bodyTime: Long?, messageTime: Long): Boolean =
+    bodyTime != null && type != TransactionType.CC_REFUND && type != TransactionType.DEBIT_REFUND &&
+        abs(messageTime - bodyTime) > 10.minutes.inWholeMilliseconds
+
+private const val NUMBER = "[0-9][0-9.,]*"
+private const val CURRENCY = "EGP|L\\.?E|USD|EUR|GBP|SAR|AED|KWD|QAR|[$€£]"
+private const val CURRENCY_AR = "جم(?!\\p{L})|ج\\.م|جنيه|دولار|يورو|ريال|درهم|دينار"
+
+/**
+ * A number next to a currency or a word for "amount". Any other three capitals count only next to
+ * decimals, so "JPY 500.00" is an amount but "call CIB 19666" is not.
+ */
+private val AMOUNT_IN_TEXT = Regex(
+    "(?i:(?<!\\p{L})(?:$CURRENCY)\\.? ?$NUMBER|$NUMBER ?(?:$CURRENCY)(?!\\p{L})|$NUMBER ?(?:$CURRENCY_AR)" +
+        "|(?:$CURRENCY_AR|مبلغ|بقيمة|(?<!\\p{L})amount(?: of)?):? ?$NUMBER)" +
+        "|(?<!\\p{L})[A-Z]{3} ?$NUMBER\\.[0-9]{2}(?![0-9])|$NUMBER\\.[0-9]{2} ?[A-Z]{3}(?!\\p{L})",
 )
 
 /**
@@ -35,6 +77,10 @@ class SmsParser(json: String) {
         fun has(group: String) = "(?<$group>" in pattern
     }
 
+    private val exclusions: List<Regex> = JSONObject(json).getJSONObject("exclusions").let { patterns ->
+        patterns.keys().asSequence().map { Regex(patterns.getString(it)) }.toList()
+    }
+
     private val templates: Map<String, List<Template>> = JSONObject(json).getJSONObject("templates").let { senders ->
         senders.keys().asSequence().associateWith { sender ->
             val entries = senders.getJSONArray(sender)
@@ -44,8 +90,13 @@ class SmsParser(json: String) {
         }
     }
 
-    /** Null when no template of this sender fits. [normalizedText] comes from [normalize]. */
-    fun parse(sender: String, normalizedText: String): ParsedSms? = matches(sender, normalizedText).firstOrNull()
+    /** Reads [text] as it arrived. Null means no card: the message is excluded or has no amount. */
+    fun parse(sender: String, text: String): SmsResult? {
+        val normalized = normalize(text)
+        if (exclusions.any { it.containsMatchIn(normalized) }) return null
+        return matches(sender, normalized).firstOrNull()
+            ?: if (AMOUNT_IN_TEXT.containsMatchIn(normalized)) NotUnderstood(text) else null
+    }
 
     /** Every template that fits. More than one means two templates overlap, which the tests refuse. */
     internal fun matches(sender: String, normalizedText: String): List<ParsedSms> =

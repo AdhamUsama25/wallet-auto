@@ -1,4 +1,16 @@
 {
+  "exclusions": {
+    "OTP": "(?i)(?:(?<![a-z])(?:otp|one[- ]time (?:password|passcode|code|pin)|verification code|activation code)(?![a-z])|(?:رمز|كود) (?:التحقق|التفعيل|التاكيد|المرور|الدخول|الامان)|(?:الرقم|الرمز) السري|كلمة (?:المرور|السر))(?:(?: code| الخاص بك)? ?[:=]? ?|(?:(?!\\. |call|share|اتصل|الاتصال|تشارك).){0,120}?(?:(?<!\\p{L})(?:is|هو|هي)|:) ?)\\d{4,8}(?![\\d.,]*\\d)",
+    "OTP_CODE_FIRST": "(?i)(?<![\\d.,])\\d{4,8} (?:(?:is|as) (?:(?:your|the|an?|cib) )*(?:otp|one[- ]time (?:password|passcode|code|pin)|verification code|activation code)(?![a-z])|(?:هو|هي) (?:(?:رمز|كود) (?:التحقق|التفعيل|التاكيد|المرور|الدخول|الامان)|(?:الرقم|الرمز) السري|كلمة (?:المرور|السر)))",
+    "NEGATED_AR": "(?<!\\p{L})(?<!اذا )(?<!حال )[وف]?لم (?:(?:يتم|تتم) (?:ال)?(?:خصم|سحب|تنفيذ|اتمام|اضافة|تحويل|ايداع|قبول|شراء|دفع|عملية|معاملة)|تنجح|تكتمل|يخصم|تخصم|تنفذ)(?! (?:اي |اية )?(?:ال)?(?:رسوم|مصاريف|عمول))",
+    "NEGATED_EN": "(?i)(?<![a-z])(?:was|were|is|has|have|could|did)(?: not|n['’]t) (?:been |be )?(?:charged|debited|deducted|completed|processed|approved|successful|executed|credited|refunded)(?! (?:any |a )?(?:additional |extra )?(?:fees?|commission))",
+    "DECLINED_AR": "(?<!\\p{L})[وف]?(?:تم رفض|تعذر (?:ال)?(?:خصم|سحب|تنفيذ|اتمام|اضافة|تحويل|ايداع|قبول|شراء|دفع|عملية|معاملة|اجراء)|(?:رفضت|فشلت?) (?:ال)?(?:خصم|سحب|تنفيذ|اتمام|اضافة|تحويل|ايداع|قبول|شراء|دفع|عملية|معاملة)|(?:ال)?(?:عملية|معاملة) (?:مرفوضة|فاشلة|غير ناجحة|غير مقبولة))",
+    "DECLINED_EN": "(?i)(?<![a-z])(?:(?:was|were|is|been) (?:declined|rejected|unsuccessful)|(?:transaction|purchase|payment|transfer|withdrawal) (?:has )?(?:declined|failed)|(?:declined|failed) due to|(?:declined|unsuccessful) (?:transaction|purchase|payment|transfer|withdrawal))(?![a-z])",
+    "REFUND_REQUEST_AR": "(?<!\\p{L})(?:(?:استلام|تلقي|تسجيل|تقديم|استقبال|مراجعة|دراسة) طلب(?:كم|ك)?(?: رقم \\w+)? (?:ال|لل|ل|ب)?(?:استرداد|استرجاع|ارجاع|رد)(?!\\p{L})|طلب(?:كم|ك)? (?:ال|لل|ل|ب)?(?:استرداد|استرجاع|ارجاع|رد)(?!\\p{L})(?:(?!\\. ).){0,120}?(?:قيد|جار|تحت|سيتم))",
+    "REFUND_REQUEST_EN": "(?i)(?<![a-z])(?:(?:received|submitted|registered|logged|processing|reviewing) (?:(?:your|the|an?) )?(?:refund request|request for (?:a )?refund)(?![a-z])|(?:refund request|request for (?:a )?refund)(?![a-z])(?:(?!\\. ).){0,120}?(?<![a-z])(?:received|submitted|registered|logged|pending|under|in progress|being|will be)(?![a-z])|refund(?![a-z])(?:(?!\\. ).){0,120}?(?:was|is|been) (?:requested|initiated)|requested (?:a )?refund(?![a-z]))",
+    "PROMOTION_AR": "^(?:(?:عزيزي|عزيزتي|عميلنا)[^،,:!.]{0,30}[،,:!.] ?)?(?:احصل|استمتع|اكسب|اربح|وفر|استفد|تسوق|عرض|عروض|فرصة|لا تفوت|لفترة محدودة|خصم \\d+ ?%)(?:ي|وا)?(?!\\p{L})",
+    "PROMOTION_EN": "(?i)^(?:(?:dear|hello|hi)[^,.:!]{0,40}[,.:!] ?)?(?:get|enjoy|earn|win|save|shop|don['’]t miss|exclusive|special offer|limited)(?![a-z])"
+  },
   "templates": {
     "CIB": [
       {"id": "CIB_IPN_OUT", "type": "IPN_OUT", "pattern": "(?<!\\p{L})تم تنفيذ تحويل لحظي بمبلغ (?<amount>[\\d,]+(?:\\.\\d{1,2})?) (?<currency>جم|[A-Z]{3}) من حسابك المنتهي ب ?\\*+(?<last4>\\d{4}) برقم مرجعي (?<ref>\\w+) بتاريخ (?<date>\\d{2}-\\d{2}-\\d{4}) (?<time>\\d{2}:\\d{2})"},
