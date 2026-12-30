@@ -152,6 +152,7 @@ data class AccountMapping(
     val accountId: String,
 ) : Serializable
 
+/** Serializable, so that an unsaved one survives in saved instance state. */
 @Entity(tableName = "rule", indices = [Index("order", unique = true)])
 data class Rule(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -164,7 +165,7 @@ data class Rule(
     val labelIds: Set<String> = emptySet(),
     val noteTemplate: String? = null,
     val enabled: Boolean = true,
-)
+) : Serializable
 
 @Entity(tableName = "sender")
 data class Sender(

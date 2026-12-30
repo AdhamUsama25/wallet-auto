@@ -130,7 +130,7 @@ CIB_ATM
 
 | ID | Requirement |
 | --- | --- |
-| RULE-1 | A rule’s condition is on the merchant name: equals, contains, starts with or regex. Text is normalized first, and letter case is ignored. The transaction type can also be a condition, alone or with the name. |
+| RULE-1 | A rule’s condition is on the merchant name: equals, contains, starts with or regex. Text is normalized first, and letter case is ignored. The transaction type can also be a condition, alone or with the name. A regex runs on RE2/J, because nothing can stop Android’s own engine once a bad pattern runs away. Lookaround and backreferences are therefore not supported. |
 | RULE-2 | A rule adds one or more of: category, labels and description. |
 | RULE-3 | The description accepts `{merchant}`, `{amount}`, `{last4}` and `{ref}`. An empty variable is removed from the text. |
 | RULE-4 | Rules run in the user’s order. The first rule that sets the category or description wins, while labels are collected from all matching rules. |

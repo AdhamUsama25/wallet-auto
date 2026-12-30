@@ -106,18 +106,62 @@ interface WalletDao {
     @Query("SELECT * FROM account_mapping WHERE digits = :digits")
     suspend fun linksOf(digits: String): List<AccountMapping>
 
-    /** Only inside [app.walletauto.CardEnricher.changeLinks], like every change to a link. */
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate], like every change to a link. */
     @Update suspend fun update(link: AccountMapping)
 
-    /** Only inside [app.walletauto.CardEnricher.changeLinks]. */
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
     @Delete suspend fun delete(link: AccountMapping)
 
     @Query("SELECT defaultAccountId FROM sender WHERE address = :address")
     suspend fun defaultAccount(address: String): String?
 
-    /** Only inside [app.walletauto.CardEnricher.changeLinks]. Null for no default account. */
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. Null for no default account. */
     @Query("UPDATE sender SET defaultAccountId = :accountId WHERE address = :address")
     suspend fun setDefaultAccount(address: String, accountId: String?)
+
+    /** In the order they apply. */
+    @Query("SELECT * FROM rule ORDER BY `order`")
+    fun rules(): Flow<List<Rule>>
+
+    /** The same, for use inside a transaction. */
+    @Query("SELECT * FROM rule ORDER BY `order`")
+    suspend fun rulesNow(): List<Rule>
+
+    /** Adds [rule] as the last one. Only inside [app.walletauto.CardEnricher.changeAndRecalculate], like every change to a rule. */
+    @Transaction
+    suspend fun addRule(rule: Rule) {
+        insert(rule.copy(order = (rulesNow().lastOrNull()?.order ?: 0) + 1))
+    }
+
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Update suspend fun update(rule: Rule)
+
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Delete suspend fun delete(rule: Rule)
+
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Query("UPDATE rule SET enabled = :enabled WHERE id = :id")
+    suspend fun enableRule(id: Long, enabled: Boolean)
+
+    /**
+     * Swaps a rule with the one before or after it, if there is one. Only inside
+     * [app.walletauto.CardEnricher.changeAndRecalculate].
+     */
+    @Transaction
+    suspend fun moveRule(id: Long, up: Boolean) {
+        val rules = rulesNow()
+        val from = rules.indexOfFirst { it.id == id }
+        val other = rules.getOrNull(if (up) from - 1 else from + 1)
+        if (from < 0 || other == null) return
+        // SQLite checks the unique index after each statement, so the moved rule waits at a number nobody has.
+        setRuleOrder(id, rules.first().order - 1)
+        setRuleOrder(other.id, rules[from].order)
+        setRuleOrder(id, other.order)
+    }
+
+    /** Only for [moveRule]. */
+    @Query("UPDATE rule SET `order` = :order WHERE id = :id")
+    suspend fun setRuleOrder(id: Long, order: Int)
 
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
@@ -135,7 +179,7 @@ interface WalletDao {
     @Query("UPDATE sender SET enabled = :enabled WHERE address = :address")
     suspend fun enableSender(address: String, enabled: Boolean)
 
-    /** Only inside [app.walletauto.CardEnricher.changeLinks]: the sender's default account goes with it. */
+    /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate]: the sender's default account goes with it. */
     @Query("DELETE FROM sender WHERE address = :address")
     suspend fun removeSender(address: String)
 
@@ -182,6 +226,10 @@ interface WalletDao {
     /** For showing the names of what is already chosen, the archived ones included. */
     @Query("SELECT * FROM wallet_cache ORDER BY name COLLATE NOCASE")
     fun walletItems(): Flow<List<WalletCacheItem>>
+
+    /** The same, for use inside a transaction. */
+    @Query("SELECT * FROM wallet_cache")
+    suspend fun walletItemsNow(): List<WalletCacheItem>
 
     @Transaction
     suspend fun replaceWalletCache(items: List<WalletCacheItem>) {

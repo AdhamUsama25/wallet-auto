@@ -13,7 +13,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 
 /** The Wallet API's limit for the merchant and the description. */
-private const val MOST_CHARACTERS = 255
+internal const val MOST_CHARACTERS = 255
 
 /**
  * What the user has changed on a card but not saved yet. Null means untouched, so the field keeps

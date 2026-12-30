@@ -53,6 +53,7 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.work.runtime)
     implementation(libs.retrofit)
+    implementation(libs.re2j) // for the patterns that users write, see RuleEngine.kt
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

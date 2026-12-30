@@ -1,6 +1,7 @@
 package app.walletauto
 
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteConstraintException
 import android.provider.Telephony.Sms
 import android.text.BidiFormatter
@@ -115,7 +116,7 @@ class AccountLinksViewModel @Inject constructor(
 
     /** False, and nothing is saved, if the number is already linked for that sender. */
     suspend fun save(change: LinkChange): Boolean = try {
-        enricher.changeLinks(change)
+        enricher.changeAndRecalculate(change)
         true
     } catch (_: SQLiteConstraintException) {
         false
@@ -124,15 +125,8 @@ class AccountLinksViewModel @Inject constructor(
 
 /** The numbers in the messages of [senders], the most recent first. Only the numbers leave this function. */
 private fun numbersInInbox(context: Context, senders: List<String>, parser: SmsParser): List<AccountMapping> {
-    if (senders.isEmpty()) return emptyList()
     val found = linkedMapOf<String, AccountMapping>()
-    context.contentResolver.query(
-        Sms.Inbox.CONTENT_URI,
-        arrayOf(Sms.ADDRESS, Sms.BODY),
-        "${Sms.ADDRESS} IN (${senders.joinToString { "?" }})",
-        senders.toTypedArray(),
-        "${Sms.DATE} DESC",
-    )?.use {
+    inboxOf(context, senders)?.use {
         while (it.moveToNext()) {
             val sender = it.getString(0)
             val sms = parser.parse(sender, it.getString(1).orEmpty()) as? ParsedSms ?: continue
@@ -144,6 +138,15 @@ private fun numbersInInbox(context: Context, senders: List<String>, parser: SmsP
     }
     return found.values.toList()
 }
+
+/** The sender and text of every message from [senders], the most recent first. Needs the SMS permission. */
+internal fun inboxOf(context: Context, senders: List<String>): Cursor? = context.contentResolver.query(
+    Sms.Inbox.CONTENT_URI,
+    arrayOf(Sms.ADDRESS, Sms.BODY),
+    "${Sms.ADDRESS} IN (${senders.joinToString { "?" }})",
+    senders.toTypedArray(),
+    "${Sms.DATE} DESC",
+)
 
 private fun kindOf(type: TransactionType): MappingKind = when (type) {
     TransactionType.CC_PURCHASE, TransactionType.CC_REFUND -> MappingKind.CREDIT_CARD
@@ -419,7 +422,7 @@ private fun LinkForm(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> Choice(label: Int, value: T, choices: List<T>, name: @Composable (T) -> String, onPick: (T) -> Unit) {
+internal fun <T> Choice(label: Int, value: T, choices: List<T>, name: @Composable (T) -> String, onPick: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded, { expanded = it }) {
         OutlinedTextField(

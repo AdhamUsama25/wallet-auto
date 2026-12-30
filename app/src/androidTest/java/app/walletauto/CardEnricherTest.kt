@@ -5,10 +5,15 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.AccountMapping
+import app.walletauto.data.CacheKind
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
 import app.walletauto.data.MappingKind
+import app.walletauto.data.Rule
+import app.walletauto.data.RuleOperator
 import app.walletauto.data.Sender
+import app.walletauto.data.TransactionType
+import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import app.walletauto.data.WalletDatabase
 import kotlinx.coroutines.Dispatchers
@@ -166,7 +171,7 @@ class CardEnricherTest {
         reports.receive()
         assertEquals(1, enricher.countAffected { setDefaultAccount("CIB", null) })
         assertNull(withTimeoutOrNull(1_000) { reports.receive() })
-        enricher.changeLinks { setDefaultAccount("CIB", null) }
+        enricher.changeAndRecalculate { setDefaultAccount("CIB", null) }
         withTimeout(5_000) { reports.receive() }
         watching.cancel()
     }
@@ -193,6 +198,112 @@ class CardEnricherTest {
         for (card in cards) assertEquals("a${card.last4!!.toInt()}", card.accountId)
     }
 
+    /** T1, T16 and T20 */
+    @Test
+    fun aPurchaseAndItsRefundArriveWithTheAccountAndEverythingFromTheRules() {
+        link("2222", "credit", MappingKind.CREDIT_CARD)
+        link("3333", "debit")
+        rule("sample store", category = "shopping", labels = setOf("l1"), note = "{merchant} {amount} ({last4}) {ref}")
+        rule("sample", labels = setOf("l2"))
+        val purchase = "Your credit card ending with#2222 was charged for EGP 199.00 at PAYMOBS Sample Store on 26/12/26  at 21:30. " +
+            "Card available limit is EGP  10000.00. For more details, please visit https://cib.eg/mb"
+        val creditRefund = "The transaction on your credit card#2222  from PAYMOBS Sample Store  with EGP 80.00 on 20/11/26  at 20:49 " +
+            "has been refunded. Please try again. Thank you"
+        val debitRefund = "تم اضافة المعاملة من Sample Store بقيمة 15.00 EGP إلى بطاقتك المنتهية بـ **3333 . الرصيد المتاح EGP 515.00"
+        val cards = listOf(purchase, creditRefund, debitRefund).map { card(ingest(it)) }
+        assertEquals(listOf(-19900L, 8000L, 1500L), cards.map { it.amountMinor })
+        assertEquals(listOf("credit", "credit", "debit"), cards.map { it.accountId })
+        for (card in cards) assertEquals("shopping" to setOf("l1", "l2"), card.categoryId to card.labelIds)
+        assertEquals(
+            listOf("PAYMOBS Sample Store 199.00 (2222)", "PAYMOBS Sample Store 80.00 (2222)", "Sample Store 15.00 (3333)"),
+            cards.map { it.note },
+        )
+    }
+
+    @Test
+    fun aRuleOnTheTypeAloneAppliesToATransferWithoutAName() {
+        change {
+            addRule(Rule(order = 0, transactionType = TransactionType.IPN_OUT, categoryId = "transfers", noteTemplate = "To {merchant} {ref}"))
+        }
+        val out = card(transfer("1111"))
+        assertEquals(listOf(null, "transfers", "To a1b2c3d4"), listOf(out.merchant, out.categoryId, out.note))
+        assertNull(card(atm("3333")).categoryId)
+    }
+
+    @Test
+    fun changingRulesUpdatesOnlyPendingCardsAndOnlyWhatWasNotEdited() {
+        val first = rule("cairo", category = "c1", labels = setOf("l1"), note = "n1")
+        rule("sample", category = "c2", labels = setOf("l2"), note = "n2")
+        val (free, chosen, removed, accepted) = List(4) { atm("3333") }
+        runBlocking {
+            db.dao().editPendingCard(chosen) { CardDraft(category = "mine").applyTo(it) }
+            db.dao().editPendingCard(removed) { CardDraft(category = "", labels = emptySet(), note = "").applyTo(it) }
+            db.dao().editPendingCard(accepted) { it.copy(status = CardStatus.QUEUED) }
+        }
+        fun values() = listOf(free, chosen, removed, accepted)
+            .map { id -> card(id).run { listOf(categoryId, labelIds.sorted().joinToString("+"), note) } }
+        val gone = listOf(null, "", null)
+        val before = listOf("c1", "l1+l2", "n1")
+        assertEquals(listOf(before, listOf("mine", "l1+l2", "n1"), gone, before), values())
+
+        change { moveRule(first.id, up = false) }
+        assertEquals(listOf(listOf("c2", "l1+l2", "n2"), listOf("mine", "l1+l2", "n2"), gone, before), values())
+        change { enableRule(rulesNow()[0].id, false) }
+        assertEquals(listOf(listOf("c1", "l1", "n1"), listOf("mine", "l1", "n1"), gone, before), values())
+        change { update(rulesNow()[1].copy(pattern = "no such name")) }
+        assertEquals(listOf(gone, listOf("mine", "", null), gone, before), values())
+        change { update(rulesNow()[1].copy(pattern = "atm")) }
+        change { delete(rulesNow()[1]) }
+        assertEquals(listOf(gone, listOf("mine", "", null), gone, before), values())
+    }
+
+    @Test
+    fun rulesMoveDespiteTheUniqueOrder() {
+        val ids = listOf("a", "b", "c").map { rule(it, category = it).id }
+        fun order() = rules().joinToString("") { it.pattern!! }
+        change { moveRule(ids[2], up = true) }
+        assertEquals("acb", order())
+        change { moveRule(ids[2], up = true) }
+        assertEquals("cab", order())
+        change { moveRule(ids[2], up = true) } // already the first
+        change { moveRule(ids[1], up = false) } // already the last
+        change { moveRule(99, up = false) } // deleted meanwhile
+        assertEquals("cab", order())
+        change { moveRule(ids[2], up = false) }
+        assertEquals("acb", order())
+        change { delete(rulesNow()[1]) }
+        change { moveRule(ids[0], up = false) }
+        assertEquals("ba", order())
+        rule("d", category = "d")
+        assertEquals("bad", order())
+    }
+
+    @Test
+    fun whatWalletDeletedIsSkippedAndTheNextRuleCounts() {
+        rule("sample", category = "deleted", labels = setOf("l1", "deleted"), note = "n")
+        rule("sample", category = "food")
+        fun wallet(vararg items: WalletCacheItem) = runBlocking { db.dao().replaceWalletCache(items.toList()) }
+        assertEquals("a copy never loaded says nothing", "deleted", card(atm("3333")).categoryId)
+        wallet(WalletCacheItem(CacheKind.CATEGORY, "food", "Food"), WalletCacheItem(CacheKind.LABEL, "l1", "One"))
+        assertEquals(listOf("food", setOf("l1"), "n"), card(atm("3333")).run { listOf(categoryId, labelIds, note) })
+    }
+
+    private fun rule(
+        name: String, category: String? = null, labels: Set<String> = emptySet(), note: String? = null,
+    ): Rule {
+        change {
+            addRule(
+                Rule(
+                    order = 0, operator = RuleOperator.CONTAINS, pattern = name, categoryId = category, labelIds = labels,
+                    noteTemplate = note,
+                ),
+            )
+        }
+        return rules().last()
+    }
+
+    private fun rules() = runBlocking { db.dao().rulesNow() }
+
     private fun atm(digits: String) =
         ingest("تم سحب مبلغ  EGP 1000.00  من بطاقة الخصم المباشر المنتهية بـ **$digits من SAMPLE ATM CAIRO " +
             "في 27/12/26 23:53 ، الرصيد المتاح EGP 400.00")
@@ -215,7 +326,7 @@ class CardEnricherTest {
         return link.copy(id = id)
     }
 
-    private fun change(change: suspend WalletDao.() -> Unit) = runBlocking { enricher.changeLinks(change) }
+    private fun change(change: suspend WalletDao.() -> Unit) = runBlocking { enricher.changeAndRecalculate(change) }
 
     private fun card(id: Long) = runBlocking { db.dao().card(id)!! }
     private fun account(id: Long) = card(id).accountId

@@ -178,6 +178,7 @@ private fun Menu(open: (route: String) -> Unit) {
                 "permissions" to R.string.permissions_title,
                 "senders" to R.string.senders_title,
                 "links" to R.string.links_title,
+                "rules" to R.string.rules_title,
                 "token" to R.string.token_title,
             )
             for ((route, title) in screens) {
@@ -252,7 +253,7 @@ private fun CardItem(
 
 /** One line for a field that is set, nothing for an empty one. */
 @Composable
-private fun Detail(label: Int, value: String) {
+internal fun Detail(label: Int, value: String) {
     if (value.isEmpty()) return
     Text(
         stringResource(R.string.card_detail, stringResource(label), BidiFormatter.getInstance().unicodeWrap(value)),

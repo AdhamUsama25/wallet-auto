@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
                     composable("links") {
                         TitledScreen(R.string.links_title, navigation::popBackStack) { AccountLinksScreen(it) }
                     }
+                    composable("rules") {
+                        TitledScreen(R.string.rules_title, navigation::popBackStack) { RulesScreen(it) }
+                    }
                     composable("token") {
                         TitledScreen(R.string.token_title, navigation::popBackStack) { TokenScreen(it) }
                     }

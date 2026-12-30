@@ -63,7 +63,7 @@ class SendersViewModel @Inject constructor(
 
     fun choose(address: String) = viewModelScope.launch { dao.chooseSender(Sender(address)) }
     fun enable(address: String, enabled: Boolean) = viewModelScope.launch { dao.enableSender(address, enabled) }
-    fun remove(address: String) = viewModelScope.launch { enricher.changeLinks { removeSender(address) } }
+    fun remove(address: String) = viewModelScope.launch { enricher.changeAndRecalculate { removeSender(address) } }
 }
 
 /**

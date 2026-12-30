@@ -44,18 +44,7 @@ class MessageIngest @Inject constructor(
             refHash = parsed?.refNumber?.let { refHash(sender, parsed.last4, parsed.amountMinor < 0, it) },
         )
         return dao.insertIfNew(message) { smsId ->
-            val card = ReviewCard(
-                smsId = smsId,
-                type = parsed?.type ?: TransactionType.NOT_UNDERSTOOD,
-                amountMinor = parsed?.amountMinor,
-                currency = parsed?.currency,
-                merchant = parsed?.merchant,
-                last4 = parsed?.last4,
-                refNumber = parsed?.refNumber,
-                bodyTime = parsed?.bodyTime(),
-                occurredAt = messageTime(knownSentAt, receivedAt),
-            )
-            enricher.enrich(card, sender)
+            enricher.enrich(cardOf(parsed, smsId, messageTime(knownSentAt, receivedAt)), sender)
         }
     }
 
@@ -66,6 +55,19 @@ class MessageIngest @Inject constructor(
     suspend fun deleteOldHashes(now: Long, nextScanStart: Long) =
         dao.deleteHashesBefore(minOf(now - 30.days.inWholeMilliseconds, nextScanStart))
 }
+
+/** What the message itself says. [parsed] is null when the message was not understood. */
+internal fun cardOf(parsed: ParsedSms?, smsId: Long, occurredAt: Long) = ReviewCard(
+    smsId = smsId,
+    type = parsed?.type ?: TransactionType.NOT_UNDERSTOOD,
+    amountMinor = parsed?.amountMinor,
+    currency = parsed?.currency,
+    merchant = parsed?.merchant,
+    last4 = parsed?.last4,
+    refNumber = parsed?.refNumber,
+    bodyTime = parsed?.bodyTime(),
+    occurredAt = occurredAt,
+)
 
 @Module
 @InstallIn(SingletonComponent::class)

@@ -1,7 +1,6 @@
 package app.walletauto
 
 import android.text.format.DateFormat.is24HourFormat
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -47,7 +46,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -135,23 +133,8 @@ fun EditCardScreen(
         problems[field]?.let { { Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
 
     @Composable
-    fun PickRow(label: Int, kind: CacheKind, ids: Set<String>, open: Dialog, onRemove: () -> Unit) {
-        ListItem(
-            headlineContent = {
-                Text(if (ids.isEmpty()) stringResource(R.string.edit_not_set) else namesOf(names, kind, ids))
-            },
-            Modifier.clickable(role = Role.Button) { dialog = open },
-            overlineContent = { Text(stringResource(label)) },
-            trailingContent = if (ids.isEmpty()) null else {
-                {
-                    val description = stringResource(R.string.edit_remove, stringResource(label))
-                    TextButton(onRemove, Modifier.semantics { contentDescription = description }) {
-                        Text(stringResource(R.string.sender_remove))
-                    }
-                }
-            },
-        )
-    }
+    fun PickRow(label: Int, kind: CacheKind, ids: Set<String>, open: Dialog, onRemove: () -> Unit) =
+        PickRow(label, kind, ids, names, { dialog = open }, onRemove)
 
     Column(modifier.imePadding()) {
         Column(

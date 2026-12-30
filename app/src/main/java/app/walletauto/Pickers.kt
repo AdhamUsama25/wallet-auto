@@ -1,5 +1,6 @@
 package app.walletauto
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.walletauto.data.CacheKind
+import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -62,6 +65,31 @@ class PickerViewModel @Inject constructor(private val dao: WalletDao, private va
         }
     }
 }
+
+/** A field that opens a picker, with a button to clear it. */
+@Composable
+internal fun PickRow(
+    label: Int,
+    kind: CacheKind,
+    ids: Set<String>,
+    names: List<WalletCacheItem>?,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    warning: Int? = null,
+) = ListItem(
+    headlineContent = { Text(if (ids.isEmpty()) stringResource(R.string.edit_not_set) else namesOf(names, kind, ids)) },
+    Modifier.clickable(role = Role.Button, onClick = onOpen),
+    overlineContent = { Text(stringResource(label)) },
+    supportingContent = warning?.let { { Text(stringResource(it), color = MaterialTheme.colorScheme.error) } },
+    trailingContent = if (ids.isEmpty()) null else {
+        {
+            val description = stringResource(R.string.edit_remove, stringResource(label))
+            TextButton(onRemove, Modifier.semantics { contentDescription = description }) {
+                Text(stringResource(R.string.sender_remove))
+            }
+        }
+    },
+)
 
 /** Picks one account or category. A tap picks and closes. */
 @Composable
