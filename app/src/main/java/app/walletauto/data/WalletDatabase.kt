@@ -63,6 +63,12 @@ interface WalletDao {
     @Query("SELECT * FROM review_card WHERE id = :id")
     suspend fun card(id: Long): ReviewCard?
 
+    @Query(
+        "SELECT review_card.*, sms_message.body FROM review_card JOIN sms_message ON sms_message.id = smsId " +
+            "WHERE status = 'PENDING' ORDER BY occurredAt DESC, review_card.id DESC",
+    )
+    fun pendingCards(): Flow<List<PendingCard>>
+
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
 

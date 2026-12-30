@@ -1,5 +1,6 @@
 package app.walletauto.data
 
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -73,6 +74,9 @@ data class ReviewCard(
     val status: CardStatus = CardStatus.PENDING,
     val editedFields: Set<CardField> = emptySet(),
 )
+
+/** A card with the original text of its message. */
+data class PendingCard(@Embedded val card: ReviewCard, val body: String)
 
 @Entity(
     tableName = "card_fee",

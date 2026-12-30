@@ -15,6 +15,11 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getStringSet("instapay_markers", null)?.toSet() ?: DEFAULT_INSTAPAY_MARKERS
         set(value) = prefs.edit { putStringSet("instapay_markers", value) }
 
+    /** The order of the review cards. */
+    var oldestFirst: Boolean
+        get() = prefs.getBoolean("oldest_first", false)
+        set(value) = prefs.edit { putBoolean("oldest_first", value) }
+
     /** Messages that arrived before this are never imported. It is the first launch until something sets it. */
     var importStart: Long
         get() {

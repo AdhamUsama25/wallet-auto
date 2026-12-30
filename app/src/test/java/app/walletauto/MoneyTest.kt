@@ -26,6 +26,13 @@ class MoneyTest {
     }
 
     @Test
+    fun `shows the sign, thousands and currency`() {
+        assertEquals("-1,250.00 EGP", displayAmount(-125_000, "EGP"))
+        assertEquals("+0.05 USD", displayAmount(5, "USD"))
+        assertEquals("+92,233,720,368,547,758.07", displayAmount(Long.MAX_VALUE, null))
+    }
+
+    @Test
     fun `formats and reads back`() {
         val cases = mapOf(125_000L to "1250.00", 50L to "0.50", -5L to "-0.05", 0L to "0.00")
         cases.forEach { (minor, text) ->

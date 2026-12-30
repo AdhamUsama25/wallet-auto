@@ -21,8 +21,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 val navigation = rememberNavController()
-                NavHost(navigation, startDestination = "main") {
-                    composable("main") { MainScreen(navigation::navigate) }
+                NavHost(navigation, startDestination = "review") {
+                    composable("review") { ReviewScreen(navigation::navigate) }
                     composable("permissions") {
                         TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
                     }

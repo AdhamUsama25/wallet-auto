@@ -1,6 +1,9 @@
 package app.walletauto
 
 import java.math.BigDecimal
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 // ponytail: assumes two decimals for every currency. "1.250" KWD is refused, not rounded.
 private val AMOUNT = Regex("-?([0-9]+|[0-9]{1,3}(,[0-9]{3})+)(\\.[0-9]{1,2})?")
@@ -17,3 +20,10 @@ fun parseMinor(text: String): Long? {
 
 /** 125000 piasters to "1250.00". */
 fun formatMinor(minor: Long): String = BigDecimal.valueOf(minor, 2).toPlainString()
+
+/** For reading only: -125000 piasters to "-1,250.00 EGP". Always shows the sign. */
+fun displayAmount(minor: Long, currency: String?): String {
+    // Not "%+,.2f": Android 8 leaves out the thousands separators of a BigDecimal.
+    val format = DecimalFormat("+#,##0.00;-#,##0.00", DecimalFormatSymbols(Locale.ROOT))
+    return listOfNotNull(format.format(BigDecimal.valueOf(minor, 2)), currency).joinToString(" ")
+}

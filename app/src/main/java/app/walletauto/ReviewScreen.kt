@@ -1,0 +1,242 @@
+package app.walletauto
+
+import android.icu.text.DateFormat
+import android.text.BidiFormatter
+import android.text.format.DateFormat.is24HourFormat
+import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.walletauto.data.PendingCard
+import app.walletauto.data.TransactionType
+import app.walletauto.data.WalletDao
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+
+@HiltViewModel
+class ReviewViewModel @Inject constructor(dao: WalletDao, private val settings: Settings) : ViewModel() {
+    /** Newest first. Null until loaded. */
+    val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var oldestFirst by mutableStateOf(settings.oldestFirst)
+        private set
+
+    fun reverseOrder() {
+        oldestFirst = !oldestFirst
+        settings.oldestFirst = oldestFirst
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(open: (route: String) -> Unit, viewModel: ReviewViewModel = hiltViewModel()) {
+    val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
+    val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
+    ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
+    val list = rememberLazyListState()
+    // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
+    SideEffect {
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+    }
+    var openCard by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.review_title)) },
+                actions = {
+                    val reverse = stringResource(R.string.review_reverse)
+                    TextButton(
+                        {
+                            viewModel.reverseOrder()
+                            list.requestScrollToItem(0)
+                        },
+                        Modifier.semantics { onClick(reverse, null) },
+                    ) {
+                        Icon(painterResource(R.drawable.ic_reverse), null)
+                        Text(
+                            stringResource(
+                                if (viewModel.oldestFirst) R.string.review_oldest_first else R.string.review_newest_first,
+                            ),
+                        )
+                    }
+                    Menu(open)
+                },
+            )
+        },
+    ) { padding ->
+        when {
+            cards == null -> {}
+            cards.isEmpty() -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(32.dp),
+                Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(R.string.review_empty), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.review_empty_hint), textAlign = TextAlign.Center)
+            }
+            else -> LazyColumn(
+                Modifier.fillMaxSize().padding(padding),
+                list,
+                PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(cards, key = { it.card.id }) { CardItem(it) { openCard = it.card.id } }
+            }
+        }
+    }
+
+    cards?.find { it.card.id == openCard }?.let { MessageDialog(it.body) { openCard = null } }
+}
+
+/** The Settings screen (task 029) takes this over. */
+@Composable
+private fun Menu(open: (route: String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ expanded = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
+        DropdownMenu(expanded, { expanded = false }) {
+            for ((route, title) in listOf("permissions" to R.string.permissions_title, "senders" to R.string.senders_title)) {
+                DropdownMenuItem({ Text(stringResource(title)) }, {
+                    expanded = false
+                    open(route)
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardItem(item: PendingCard, onOpenMessage: () -> Unit) {
+    val card = item.card
+    val notUnderstood = card.type == TransactionType.NOT_UNDERSTOOD
+    val colors = MaterialTheme.colorScheme
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = if (notUnderstood) CardDefaults.cardColors(colors.errorContainer) else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
+            val type = stringResource(typeName(card.type))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    card.merchant?.let(BidiFormatter.getInstance()::unicodeWrap) ?: type,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                card.amountMinor?.let {
+                    Text(
+                        displayAmount(it, card.currency),
+                        color = if (it > 0) colors.primary else colors.onSurface,
+                        // Otherwise Arabic moves the sign to the other end.
+                        style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
+                    )
+                }
+            }
+            if (card.merchant != null) Text(type, style = MaterialTheme.typography.bodyMedium)
+            if (notUnderstood) MessageText(item.body, maxLines = 4)
+
+            val time = displayTime(card.occurredAt)
+            val bodyTime = card.bodyTime
+            if (bodyTime != null && timeDiffers(card.type, bodyTime, card.occurredAt)) {
+                Text(stringResource(R.string.review_message_time, time))
+                Text(stringResource(R.string.review_body_time, displayTime(bodyTime)), color = colors.error)
+            } else {
+                Text(time)
+            }
+            TextButton(onOpenMessage, Modifier.align(Alignment.End)) { Text(stringResource(R.string.review_open_message)) }
+        }
+    }
+}
+
+@Composable
+private fun MessageDialog(body: String, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
+    title = { Text(stringResource(R.string.review_message_title)) },
+    text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { MessageText(body) } },
+)
+
+/** The direction follows the message, not the app's language. */
+@Composable
+private fun MessageText(body: String, maxLines: Int = Int.MAX_VALUE) = Text(
+    body,
+    Modifier.fillMaxWidth(),
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+)
+
+/** Date and time in the app's language and the phone's 12 or 24 hour setting. */
+@Composable
+private fun displayTime(time: Long): String {
+    val hours = if (is24HourFormat(LocalContext.current)) "Hm" else "hma"
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(hours, locale) {
+        // Always 0-9, like the amounts and the bank's own messages.
+        val digits = Locale.Builder().setLocale(locale).setUnicodeLocaleKeyword("nu", "latn").build()
+        DateFormat.getInstanceForSkeleton("yMMMEd$hours", digits)
+    }
+    return format.format(Date(time))
+}
+
+private fun typeName(type: TransactionType): Int = when (type) {
+    TransactionType.IPN_OUT -> R.string.type_ipn_out
+    TransactionType.IPN_IN -> R.string.type_ipn_in
+    TransactionType.CC_PURCHASE -> R.string.type_cc_purchase
+    TransactionType.CC_REFUND -> R.string.type_cc_refund
+    TransactionType.DEBIT_PURCHASE -> R.string.type_debit_purchase
+    TransactionType.DEBIT_REFUND -> R.string.type_debit_refund
+    TransactionType.ATM -> R.string.type_atm
+    TransactionType.NOT_UNDERSTOOD -> R.string.type_not_understood
+}

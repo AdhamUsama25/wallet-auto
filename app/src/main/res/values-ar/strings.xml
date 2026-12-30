@@ -1,8 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wallet Auto</string>
-    <string name="main_empty">لا توجد بطاقات للمراجعة</string>
     <string name="back">رجوع</string>
+    <string name="more">المزيد</string>
+    <string name="close">إغلاق</string>
+
+    <string name="review_title">المراجعة</string>
+    <string name="review_empty">لا توجد بطاقات للمراجعة</string>
+    <string name="review_empty_hint">تظهر البطاقة هنا عند وصول رسالة من البنك.</string>
+    <string name="review_newest_first">الأحدث أولًا</string>
+    <string name="review_oldest_first">الأقدم أولًا</string>
+    <string name="review_reverse">عكس الترتيب</string>
+    <string name="review_message_time">وقت الرسالة: %s</string>
+    <string name="review_body_time">الوقت داخل النص: %s</string>
+    <string name="review_open_message">نص الرسالة</string>
+    <string name="review_message_title">الرسالة الأصلية</string>
+    <string name="type_ipn_out">تحويل إنستاباي صادر</string>
+    <string name="type_ipn_in">تحويل إنستاباي وارد</string>
+    <string name="type_cc_purchase">شراء ببطاقة الائتمان</string>
+    <string name="type_cc_refund">استرداد إلى بطاقة الائتمان</string>
+    <string name="type_debit_purchase">شراء ببطاقة الخصم</string>
+    <string name="type_debit_refund">استرداد إلى بطاقة الخصم</string>
+    <string name="type_atm">سحب نقدي</string>
+    <string name="type_not_understood">رسالة غير مفهومة</string>
 
     <string name="permissions_title">الأذونات</string>
     <string name="permission_granted">مسموح</string>

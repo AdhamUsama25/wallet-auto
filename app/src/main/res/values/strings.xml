@@ -1,8 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wallet Auto</string>
-    <string name="main_empty">No cards to review</string>
     <string name="back">Back</string>
+    <string name="more">More</string>
+    <string name="close">Close</string>
+
+    <string name="review_title">Review</string>
+    <string name="review_empty">No cards to review</string>
+    <string name="review_empty_hint">A card appears here when a bank message arrives.</string>
+    <string name="review_newest_first">Newest first</string>
+    <string name="review_oldest_first">Oldest first</string>
+    <string name="review_reverse">Reverse the order</string>
+    <string name="review_message_time">Message time: %s</string>
+    <string name="review_body_time">Time in the text: %s</string>
+    <string name="review_open_message">Message text</string>
+    <string name="review_message_title">Original message</string>
+    <string name="type_ipn_out">InstaPay transfer out</string>
+    <string name="type_ipn_in">InstaPay transfer in</string>
+    <string name="type_cc_purchase">Credit card purchase</string>
+    <string name="type_cc_refund">Credit card refund</string>
+    <string name="type_debit_purchase">Debit card purchase</string>
+    <string name="type_debit_refund">Debit card refund</string>
+    <string name="type_atm">Cash withdrawal</string>
+    <string name="type_not_understood">Not understood</string>
 
     <string name="permissions_title">Permissions</string>
     <string name="permission_granted">Allowed</string>
