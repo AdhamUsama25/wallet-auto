@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,12 +61,14 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
+import app.walletauto.data.CardStatus
 import app.walletauto.data.FeeType
 import app.walletauto.data.PendingCard
 import app.walletauto.data.ReviewCard
@@ -77,13 +80,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+private const val FILTER = "filter"
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ReviewViewModel @Inject constructor(
-    dao: WalletDao,
+    private val savedState: SavedStateHandle,
+    private val dao: WalletDao,
     private val settings: Settings,
     private val enricher: CardEnricher,
     private val acceptance: Acceptance,
@@ -91,12 +100,27 @@ class ReviewViewModel @Inject constructor(
 ) : ViewModel() {
     val paused = sendState.paused
 
+    val filter = savedState.getStateFlow(FILTER, CardFilter())
+
     /** Newest first. Null until loaded. */
-    val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val cards = filter.flatMapLatest { dao.cards(it, REVIEW_STATES) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val accounts = dao.accountsOfCards(statusesOf(REVIEW_STATES))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun show(filter: CardFilter) {
+        savedState[FILTER] = filter
+    }
+
+    /** Clears the filters for a card that they hide. One that is not in the list at all leaves them on. */
+    fun reveal(cardId: Long) = viewModelScope.launch {
+        if (dao.card(cardId)?.status == CardStatus.PENDING) show(CardFilter())
+    }
 
     fun saveFee(cardId: Long, fee: FeeDraft) = viewModelScope.launch { enricher.edit(cardId, fee) { it } }
 
@@ -122,12 +146,14 @@ fun ReviewScreen(
     onCardShown: () -> Unit = {},
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
-    val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val filtered by viewModel.cards.collectAsStateWithLifecycle()
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val names by viewModel.names.collectAsStateWithLifecycle()
     val feeTypes by viewModel.feeTypes.collectAsStateWithLifecycle()
     val paused by viewModel.paused.collectAsStateWithLifecycle()
-    val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
-    ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
+    val cards = if (viewModel.oldestFirst) filtered?.cards?.asReversed() else filtered?.cards
+    ReportDrawnWhen { filtered != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
     var openCard by rememberSaveable { mutableStateOf<Long?>(null) }
     var openFee by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -146,6 +172,11 @@ fun ReviewScreen(
             // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
             list.requestScrollToItem(0)
         }
+    }
+
+    LaunchedEffect(cardToShow, filtered) {
+        val hidden = filtered?.let { now -> now.filter.on && now.cards.none { it.card.id == cardToShow } } == true
+        if (cardToShow != null && hidden) viewModel.reveal(cardToShow)
     }
 
     Scaffold(
@@ -175,6 +206,13 @@ fun ReviewScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             paused?.let { PausedBanner(it) { open("token") } }
+            // A filter that is not on anymore may still have given the empty list, which is about to change.
+            if (filter.on || filtered?.let { it.filter.on || it.cards.isNotEmpty() } == true) {
+                FilterBar(filter, REVIEW_STATES, accounts, names, cards.orEmpty().size, {
+                    viewModel.show(it)
+                    list.requestScrollToItem(0)
+                }, Modifier.padding(horizontal = 16.dp))
+            }
             when {
                 cards == null -> {}
                 cards.isEmpty() -> Column(
@@ -182,8 +220,16 @@ fun ReviewScreen(
                     Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     Alignment.CenterHorizontally,
                 ) {
-                    Text(stringResource(R.string.review_empty), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.review_empty_hint), textAlign = TextAlign.Center)
+                    val on = filtered?.filter?.on == true
+                    Text(
+                        stringResource(if (on) R.string.filter_empty else R.string.review_empty),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        stringResource(if (on) R.string.filter_empty_hint else R.string.review_empty_hint),
+                        textAlign = TextAlign.Center,
+                    )
                 }
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),

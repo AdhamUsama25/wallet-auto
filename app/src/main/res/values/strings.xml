@@ -24,6 +24,21 @@
     <string name="type_atm">Cash withdrawal</string>
     <string name="type_not_understood">Not understood</string>
 
+    <string name="filter_status">Status</string>
+    <string name="filter_date">Date</string>
+    <string name="filter_choose_dates">Choose the first and last day</string>
+    <string name="filter_any">Any</string>
+    <string name="filter_no_account">No account</string>
+    <string name="filter_count">Matching cards: %s</string>
+    <string name="filter_clear">Clear filters</string>
+    <string name="filter_empty">No cards match the filters</string>
+    <string name="filter_empty_hint">Filters are on, so some cards may be hidden. Clear the filters to see them all.</string>
+    <string name="state_ready">Ready to accept</string>
+    <string name="state_incomplete">Incomplete</string>
+    <string name="state_failed">Failed</string>
+    <string name="state_waiting">Waiting</string>
+    <string name="state_partial">Partly recorded</string>
+
     <string name="new_cards">New cards</string>
     <string name="notification_new_card">A new card to review</string>
     <string name="notification_incomplete">This message needs completing</string>

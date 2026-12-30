@@ -106,6 +106,7 @@ internal fun currencyOf(items: List<WalletCacheItem>?, accountId: String?): Stri
 /**
  * CARD-2 and MAP-6: what stops [card] from being accepted. An amount in another currency than the account's is still
  * missing. An amount without a currency was typed by hand, so it counts as the account's.
+ * [WalletDao.cards] has the same rule in SQL.
  */
 internal fun missing(card: ReviewCard, fee: CardFee?, accountCurrency: String?): Set<CardField> = buildSet {
     if ((card.amountMinor ?: 0L) == 0L || differ(card.currency, accountCurrency)) add(CardField.AMOUNT)

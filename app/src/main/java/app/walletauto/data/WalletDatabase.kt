@@ -77,6 +77,19 @@ private const val FEE_CATEGORY = "SELECT id FROM wallet_cache WHERE kind = 'CATE
 /** Leaves a category that is already set alone. */
 private const val FIND_FEE_CATEGORY = "UPDATE fee_type SET categoryId = ($FEE_CATEGORY) WHERE categoryId IS NULL"
 
+private const val SELECT_CARDS =
+    "SELECT review_card.*, body, sentAt, receivedAt, cardId AS fee_cardId, feeTypeId AS fee_feeTypeId, " +
+        "enabled AS fee_enabled, card_fee.amountMinor AS fee_amountMinor, isManual AS fee_isManual " +
+        "FROM review_card JOIN sms_message ON sms_message.id = smsId LEFT JOIN card_fee ON cardId = review_card.id"
+
+private const val NEWEST_FIRST = "occurredAt DESC, review_card.id DESC"
+
+/** [app.walletauto.missing] finds nothing: keep the two in step. Never null. A null currency differs from none. */
+private const val IS_READY = "IFNULL(review_card.amountMinor, 0) != 0 " +
+    "AND NOT (IFNULL(enabled, 0) AND IFNULL(card_fee.amountMinor, 0) <= 0) AND accountId IS NOT NULL " +
+    "AND NOT EXISTS(SELECT 1 FROM wallet_cache WHERE wallet_cache.kind = 'ACCOUNT' " +
+    "AND wallet_cache.id = accountId AND wallet_cache.currency != review_card.currency)"
+
 @Dao
 interface WalletDao {
     // Inserts abort on a conflict. Never use REPLACE here: it would silently delete the existing row.
@@ -98,13 +111,25 @@ interface WalletDao {
     @Query("SELECT * FROM sms_message WHERE id = :id")
     suspend fun message(id: Long): SmsMessage?
 
-    @Query(
-        "SELECT review_card.*, body, sentAt, receivedAt, cardId AS fee_cardId, feeTypeId AS fee_feeTypeId, " +
-            "enabled AS fee_enabled, card_fee.amountMinor AS fee_amountMinor, isManual AS fee_isManual " +
-            "FROM review_card JOIN sms_message ON sms_message.id = smsId LEFT JOIN card_fee ON cardId = review_card.id " +
-            "WHERE status = 'PENDING' ORDER BY occurredAt DESC, review_card.id DESC",
-    )
+    @Query("$SELECT_CARDS WHERE status = 'PENDING' ORDER BY $NEWEST_FIRST")
     fun pendingCards(): Flow<List<PendingCard>>
+
+    /**
+     * For [app.walletauto.CardFilter]. Null means any, and an empty [accountId] means none. [from] and [to] are both
+     * included.
+     */
+    @Query(
+        "$SELECT_CARDS WHERE status IN (:statuses) AND (:ready IS NULL OR ($IS_READY) = :ready) " +
+            "AND (:accountId IS NULL OR IFNULL(accountId, '') = :accountId) AND (:type IS NULL OR type = :type) " +
+            "AND occurredAt BETWEEN :from AND :to ORDER BY $NEWEST_FIRST",
+    )
+    fun cards(
+        statuses: Set<CardStatus>, ready: Boolean?, accountId: String?, type: TransactionType?, from: Long, to: Long,
+    ): Flow<List<PendingCard>>
+
+    /** The archived and deleted ones included. */
+    @Query("SELECT DISTINCT accountId FROM review_card WHERE status IN (:statuses) AND accountId IS NOT NULL")
+    fun accountsOfCards(statuses: Set<CardStatus>): Flow<List<String>>
 
     /**
      * Saves what [edit] makes of the card as it is now, so a change made meanwhile is not lost. Returns

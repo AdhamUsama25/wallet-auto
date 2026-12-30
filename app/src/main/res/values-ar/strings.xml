@@ -24,6 +24,21 @@
     <string name="type_atm">سحب نقدي</string>
     <string name="type_not_understood">رسالة غير مفهومة</string>
 
+    <string name="filter_status">الحالة</string>
+    <string name="filter_date">التاريخ</string>
+    <string name="filter_choose_dates">اختر أول يوم وآخر يوم</string>
+    <string name="filter_any">الكل</string>
+    <string name="filter_no_account">بدون حساب</string>
+    <string name="filter_count">البطاقات المطابقة: %s</string>
+    <string name="filter_clear">مسح عوامل التصفية</string>
+    <string name="filter_empty">لا توجد بطاقات تطابق عوامل التصفية</string>
+    <string name="filter_empty_hint">عوامل التصفية مفعّلة، لذلك قد تكون بعض البطاقات مخفية. امسحها لعرض كل البطاقات.</string>
+    <string name="state_ready">جاهزة للقبول</string>
+    <string name="state_incomplete">غير مكتملة</string>
+    <string name="state_failed">فشل إرسالها</string>
+    <string name="state_waiting">في الانتظار</string>
+    <string name="state_partial">مسجلة جزئيًا</string>
+
     <string name="new_cards">بطاقات جديدة</string>
     <string name="notification_new_card">بطاقة جديدة للمراجعة</string>
     <string name="notification_incomplete">هذه الرسالة تحتاج إلى استكمال</string>
