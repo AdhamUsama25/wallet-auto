@@ -52,6 +52,37 @@
     <string name="error_unclear">حدث خطأ في Wallet، فقد يكون هذا مسجلًا أو لا. يبحث التطبيق عنه في Wallet قبل إرساله من جديد.</string>
     <string name="error_similar">يوجد في Wallet سجل مشابه بالحساب والوقت والمبلغ نفسها، لكن باسم أو وصف مختلف. راجعه في Wallet قبل إرسال هذا.</string>
 
+    <string name="not_recorded_title">غير مسجلة</string>
+    <string name="not_recorded_count">البطاقات غير المسجلة: %s</string>
+    <string name="not_recorded_empty">لا توجد بطاقة مقبولة في الانتظار</string>
+    <string name="not_recorded_empty_hint">تبقى البطاقة التي تقبلها هنا حتى تُسجَّل في Wallet.</string>
+    <string name="waiting_queued">في انتظار الإرسال. يرسلها التطبيق تلقائيًا عند توفر اتصال بالإنترنت وسماح Wallet بذلك.</string>
+    <string name="waiting_sending">يجري إرسالها الآن.</string>
+    <string name="waiting_verifying">ليس واضحًا بعد هل سجّل Wallet هذه البطاقة أم لا. يبحث التطبيق عنها هناك قبل إرسال أي شيء من جديد.</string>
+    <string name="part_main_sent">المعاملة مسجلة في Wallet، وتنقصها الرسوم فقط.</string>
+    <string name="part_fee_sent">الرسوم مسجلة في Wallet، وتنقصها المعاملة فقط.</string>
+    <string name="wallet_says">رد Wallet</string>
+    <string name="wallet_says_fee">رد Wallet عن الرسوم</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="retry_before_edit">اضغط إعادة المحاولة أولًا. إذا بقيت البطاقة هنا بعد ذلك، يمكنك تعديلها.</string>
+    <string name="similar_title">هل تريد إرسال هذه البطاقة رغم ذلك؟</string>
+    <string name="similar_text">إذا كان السجل الموجود في Wallet للمعاملة نفسها، فإرسال البطاقة يسجلها مرتين. في هذه الحالة احذف البطاقة بدلًا من إرسالها.</string>
+    <string name="similar_send">إرسال</string>
+    <string name="delete_title">هل تريد حذف هذه البطاقة؟</string>
+    <string name="delete_text">ستُحذف البطاقة ونص رسالتها من التطبيق الآن، ولا يمكن استعادتهما. لن تُرسل إلى Wallet.</string>
+    <string name="delete_text_partial">الجزء المسجل يبقى في Wallet. ستُحذف البطاقة ونص رسالتها من التطبيق الآن، ولا يمكن استعادتهما. لن يُرسل الجزء الناقص.</string>
+    <string name="delete_text_unclear">ستُحذف البطاقة ونص رسالتها من التطبيق الآن، ولا يمكن استعادتهما. قد تكون هذه المعاملة مسجلة في Wallet بالفعل، ولن يبحث التطبيق عنها بعد ذلك.</string>
+    <string name="resend_all">إعادة إرسال الكل</string>
+    <string name="resend_count">البطاقات التي ستُرسل: %s</string>
+    <string name="resend_skipped">بطاقات تم تجاوزها لأنها تحتاج إلى تعديلك أو مراجعتك: %s</string>
+    <string name="resend_running">إعادة إرسال الكل: لم تنتهِ بعد</string>
+    <string name="resend_finished">إعادة إرسال الكل: انتهت</string>
+    <string name="resend_recorded">البطاقات التي سُجِّلت: %s</string>
+    <string name="resend_remaining">البطاقات التي لم تُسجَّل بعد: %s</string>
+    <string name="resend_waiting">تُرسل البطاقات واحدة بعد الأخرى عند توفر اتصال بالإنترنت، حتى إذا غادرت هذه الشاشة.</string>
+    <string name="blocked_paused">الإرسال متوقف مؤقتًا، فلا يُرسل شيء الآن.</string>
+    <string name="blocked_wait">طلب Wallet من التطبيق الانتظار، فلا يُرسل شيء الآن. الدقائق المتبقية: %s</string>
+
     <string name="permissions_title">الأذونات</string>
     <string name="permission_granted">مسموح</string>
     <string name="permission_not_granted">غير مسموح</string>
@@ -139,6 +170,9 @@
     <string name="edit_use_message_time">استخدام وقت الرسالة</string>
     <string name="edit_save">حفظ</string>
     <string name="edit_save_accept">حفظ وقبول</string>
+    <string name="edit_save_send">حفظ وإرسال</string>
+    <string name="edit_main_locked">لم يعد من الممكن تغيير المعاملة من هنا. يمكنك تعديل الرسوم وإرسالها فقط.</string>
+    <string name="edit_fee_locked">لم يعد من الممكن تغيير الرسوم من هنا. يمكنك تعديل المعاملة وإرسالها فقط.</string>
     <string name="edit_original_amount">المبلغ في الرسالة هو %1$s. أدخله بعملة %2$s.</string>
     <string name="edit_amount_missing">أدخل المبلغ.</string>
     <string name="edit_amount_wrong">أدخل رقمًا مثل 1250.50 بدون علامة السالب.</string>
@@ -146,7 +180,7 @@
     <string name="edit_type_missing">اختر النوع ليعرف التطبيق هل خرج المبلغ أم دخل.</string>
     <string name="edit_too_long">الحد الأقصى 255 حرفًا.</string>
     <string name="edit_time_too_late">لا يمكن أن يتجاوز الوقت 24 ساعة من الآن.</string>
-    <string name="edit_gone">لم تعد هذه البطاقة في انتظار المراجعة، فلا يمكن تعديلها.</string>
+    <string name="edit_gone">لا يمكن تعديل هذه البطاقة الآن. إما أنك أجبت عنها أو أنها سُجِّلت بالفعل، أو أن التطبيق ما زال يرسلها أو يبحث عنها في Wallet.</string>
 
     <string name="fee_title">الرسوم</string>
     <string name="fee_add">إضافة رسوم</string>

@@ -1,6 +1,7 @@
 package app.walletauto
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.NetworkType
@@ -21,8 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -125,6 +128,7 @@ class SyncWorkerTest {
     fun close() {
         state.resume()
         store.delete()
+        Settings(context).resendRun = null
         db.close()
         context.deleteDatabase(NAME)
     }
@@ -668,6 +672,281 @@ class SyncWorkerTest {
         assertEquals(listOf(null, CardStatus.QUEUED), listOf(id, next).map(::status))
         assertEquals(1, requests.size)
     }
+
+    /** T26 */
+    @Test
+    fun aRefusedCardIsEditedThenRecordedAndDeleted() {
+        val id = accepted()
+        wallet = { if (requests.size == 1) refuse(it) else recordAll(it) }
+        assertEquals(false, send())
+        assertEquals(CardStatus.FAILED, status(id))
+        assertEquals(listOf("MAIN FAILED null refused Bad", "FEE FAILED null refused Bad"), items(id))
+
+        assertTrue(resend(id, CardDraft(note = "Fixed", amount = "2000")))
+        assertEquals(CardStatus.QUEUED, status(id))
+        assertEquals("instead of the old copy", listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
+        assertEquals(false, send())
+        assertEquals(listOf(-2000.0, -2.0), amounts(requests[1]))
+        assertTrue(requests[1], "Fixed" in requests[1])
+        assertEquals(listOf(2, 0), listOf(recorded.size, count("sms_message") + count("outbox_item")))
+        assertEquals("known by its hashes", 2, count("processed_fingerprint"))
+        assertEquals(false, send())
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun aRetryWithoutAnEditSendsTheSameAgain() {
+        val id = accepted()
+        wallet = { if (requests.size == 1) refuse(it) else recordAll(it) }
+        send()
+        repeat(2) { retry(id) }
+        assertEquals(listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
+        assertEquals(false, send())
+        assertEquals(requests[0], requests[1])
+        assertEquals(listOf(2, 2, 0), listOf(requests.size, recorded.size, count("review_card")))
+    }
+
+    /** Whatever the edit tries to change, the recorded transaction stays as it is. */
+    @Test
+    fun ofAPartialCardOnlyTheMissingFeeCanChangeAndBeSent() {
+        val id = accepted()
+        wallet = { 207 to """{"results":[$MAIN,${refusedPart(1)}]}""" }
+        send()
+        assertEquals(CardStatus.PARTIAL, status(id))
+        val before = runBlocking { db.dao().card(id) }!!
+        assertEquals("nothing would be left to send", false, resend(id, CardDraft(fee = FeeDraft(on = false))))
+        assertEquals(listOf("MAIN SENT r1 null", "FEE FAILED null refused Bad"), items(id))
+        assertEquals(125L, runBlocking { db.dao().fee(id) }!!.amountMinor)
+
+        assertTrue(resend(id, CardDraft(account = "a2", amount = "9", occurredAt = 5, fee = FeeDraft(true, 1, "3.00"))))
+        assertEquals(listOf("MAIN SENT r1 null", "FEE QUEUED null null"), items(id))
+        val after = runBlocking { db.dao().card(id) }!!
+        assertEquals(
+            before.copy(status = CardStatus.QUEUED, editedFields = after.editedFields), after,
+        )
+        wallet = ::createAll
+        assertEquals(false, send())
+        val (main, fee) = listOf(JSONArray(requests[0]).getJSONObject(0), JSONArray(requests[1]).objects().single())
+        assertEquals(listOf(-3.0), amounts(requests[1]))
+        for (key in listOf("accountId", "recordDate")) assertEquals(main.getString(key), fee.getString(key))
+        assertEquals(0, count("review_card"))
+    }
+
+    @Test
+    fun ofAPartialCardOnlyTheMissingTransactionCanChangeAndBeSent() {
+        val id = accepted()
+        wallet = { 207 to """{"results":[${refusedPart(0)},$FEE]}""" }
+        send()
+        assertEquals(CardStatus.PARTIAL, status(id))
+        assertTrue(resend(id, CardDraft(amount = "5000", fee = FeeDraft(true, 1, "3.00"))))
+        assertEquals(listOf("FEE SENT r2 null", "MAIN QUEUED null null"), items(id))
+        assertEquals("the recorded fee", 125L, runBlocking { db.dao().fee(id) }!!.amountMinor)
+        // Refused once more, it is still a card with a part in Wallet.
+        wallet = ::refuse
+        send()
+        assertEquals(CardStatus.PARTIAL, status(id))
+        retry(id)
+        wallet = ::createAll
+        assertEquals(false, send())
+        for (body in requests.drop(1)) assertEquals(listOf(-5000.0), amounts(body))
+        assertEquals(listOf(3, 0), listOf(requests.size, count("review_card")))
+    }
+
+    /** The fee may be recorded with the old account and time, and an edit would make the search miss it. */
+    @Test
+    fun anUnclearCardIsLookedForBeforeItCanChangeOrBeSentAgain() {
+        for (arrived in listOf(true, false)) {
+            reset()
+            val id = unclear(arrived)
+            val before = items(id)
+            assertEquals(false, resend(id, CardDraft(account = "a2", occurredAt = 5)))
+            assertEquals(CardStatus.FAILED to before, status(id) to items(id))
+
+            retry(id)
+            assertEquals(CardStatus.VERIFYING, status(id))
+            assertEquals(false, resend(id, CardDraft(account = "a2")))
+            wallet = {
+                assertEquals(if (arrived) 1 else 2, it.length())
+                assertEquals(listOf(5L, 15L), searches)
+                recordAll(it)
+            }
+            assertEquals(false, send())
+            assertEquals("the transaction and one fee", listOf(-1250.0, -1.25), recorded.map { amount(it) }.sorted())
+            assertEquals(0, count("review_card"))
+        }
+    }
+
+    @Test
+    fun aCardWithASimilarRecordIsSentOnlyIfTheUserConfirms() {
+        for (edited in listOf(false, true)) {
+            reset()
+            val id = similar()
+            val before = items(id)
+            retry(id)
+            assertEquals(false, resend(id, CardDraft(note = "Mine")))
+            assertEquals(CardStatus.PARTIAL to before, status(id) to items(id))
+            searches.clear()
+
+            if (edited) assertTrue(resend(id, CardDraft(), confirmed = true)) else retry(id, confirmed = true)
+            wallet = ::recordAll
+            assertEquals(false, send())
+            assertEquals(emptyList<Long>(), searches)
+            assertEquals("only the fee", 1, JSONArray(requests.last()).length())
+            assertEquals(listOf(3, 0), listOf(recorded.size, count("review_card")))
+        }
+    }
+
+    /** The worker can take the card while a dialog about it is open. */
+    @Test
+    fun aCardThatIsBeingSentOrLookedForCannotChange() {
+        val id = accepted()
+        fun tryAll(status: CardStatus) {
+            val before = items(id)
+            assertEquals(status, status(id))
+            retry(id, confirmed = true)
+            assertEquals(false, resend(id, CardDraft(note = "Late"), confirmed = true))
+            assertEquals(false, runBlocking { acceptance.delete(id) })
+            assertEquals(status to before, status(id) to items(id))
+        }
+        wallet = {
+            tryAll(CardStatus.SENDING)
+            record(it)
+            throw IOException("dropped")
+        }
+        search = {
+            tryAll(CardStatus.VERIFYING)
+            findAll()
+        }
+        assertEquals(false, send())
+        assertEquals(listOf(2, 0), listOf(recorded.size, count("review_card")))
+        assertEquals("already recorded", false, resend(id, CardDraft()))
+    }
+
+    @Test
+    fun aWaitingCardCanBeEditedOrDeleted() {
+        val id = accepted()
+        assertTrue(resend(id, CardDraft(amount = "70")))
+        assertEquals(listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
+        val deleted = accepted()
+        assertTrue(runBlocking { acceptance.delete(deleted) })
+        assertEquals(false, runBlocking { acceptance.delete(deleted) })
+        assertNull("it does not come back", ingest(transfer(sent - 1 - twoDaysAgo), sent - 1))
+        assertEquals(false, send())
+        assertEquals(listOf(-70.0, -0.5), amounts(requests.single()))
+    }
+
+    /** T28. A search for another account than a1 fails the test. */
+    @Test
+    fun resendAllSendsOnlyTheFilteredAccountAndSkipsWhatNeedsTheUser() {
+        // All in the same second, so with other amounts, or the search would find them similar.
+        val unclear = unclear(arrived = true, amount = "2000")
+        val other = unclear(arrived = false, amount = "3000", account = "a2")
+        val refused = accepted()
+        wallet = ::refuse
+        send()
+        val similar = similar(amount = "4000")
+        val waiting = accepted(amount = "5000")
+        val untouched = listOf(other, refused, similar).associateWith { status(it) to items(it) }
+        for (list in listOf(requests, searches)) list.clear()
+        val before = recorded.size
+
+        val viewModel = viewModel()
+        viewModel.show(CardFilter(account = "a1"))
+        runBlocking { viewModel.resendAll().join() }
+        assertEquals(ResendSummary(0, 2, waiting = true, skipped = 2), summary(viewModel))
+        wallet = ::recordAll
+        assertEquals(false, send())
+        assertEquals(listOf(null, null), listOf(unclear, waiting).map(::status))
+        assertEquals("not the fee that was there", 3, recorded.size - before)
+        assertEquals(setOf("a1"), requests.flatMap { JSONArray(it).objects() }.map { it.getString("accountId") }.toSet())
+        assertEquals(untouched, untouched.keys.associateWith { status(it) to items(it) })
+        assertEquals(ResendSummary(2, 0, waiting = false, skipped = 2), summary(viewModel))
+    }
+
+    /** A new view model reads what is on disk, as after the app was closed. */
+    @Test
+    fun theSummaryStaysTrueWhateverHappensMeanwhile() {
+        val ids = List(5) { accepted() }
+        val first = viewModel()
+        runBlocking { first.resendAll().join() }
+        accepted() // not a part of it
+        wallet = {
+            if (requests.size == 1) reachable = false
+            createAll(it)
+        }
+        assertEquals(true, send())
+        assertEquals(ResendSummary(1, 4, waiting = true, skipped = 0), summary(first))
+
+        val reopened = viewModel()
+        assertEquals(ResendSummary(1, 4, waiting = true, skipped = 0), summary(reopened))
+        runBlocking { reopened.delete(ids[1]).join() }
+        assertEquals("deleted, not recorded", ResendSummary(1, 3, waiting = true, skipped = 0), summary(reopened))
+
+        state.pause(PauseReason.WRONG_TOKEN) { true }
+        reachable = true
+        send()
+        assertEquals("nothing while it is paused", ResendSummary(1, 3, waiting = true, skipped = 0), summary(reopened))
+        assertEquals(1, requests.size)
+        state.resume()
+        wallet = { if (requests.size == 2) refuse(it) else createAll(it) }
+        assertEquals(false, send())
+        assertEquals(ResendSummary(3, 1, waiting = false, skipped = 0), summary(viewModel()))
+        // A delete that comes too late leaves it counted.
+        runBlocking {
+            db.dao().setStatus(ids[2], CardStatus.SENDING)
+            reopened.delete(ids[2]).join()
+        }
+        assertEquals(ResendSummary(3, 1, waiting = true, skipped = 0), summary(viewModel()))
+    }
+
+    private fun viewModel() =
+        NotRecordedViewModel(SavedStateHandle(), db.dao(), Settings(context), acceptance, state, store)
+
+    /** Once it is the same as after a restart. */
+    private fun summary(viewModel: NotRecordedViewModel) = runBlocking {
+        withTimeout(5_000) {
+            val now = viewModel()
+            viewModel.summary.first { it == now.summary.first { new -> new != null } }
+        }
+    }
+
+    private fun retry(id: Long, confirmed: Boolean = false) = runBlocking { acceptance.retry(id, confirmed) }
+
+    private fun resend(id: Long, draft: CardDraft, confirmed: Boolean = false) =
+        runBlocking { acceptance.saveAndResend(id, draft.fee, confirmed, draft::applyTo) }
+
+    private fun refusedPart(index: Int) = """{"inputIndex":$index,"success":false,"error":"Bad","errorType":"client_error"}"""
+    private fun refuse(records: JSONArray) =
+        400 to (0 until records.length()).joinToString(",", """{"results":[""", "]}", transform = ::refusedPart)
+
+    /** A card whose transaction was refused and whose fee may have [arrived]. */
+    private fun unclear(arrived: Boolean, amount: String = "1250.00", account: String = "a1"): Long {
+        val id = accepted(amount = amount)
+        assertTrue(resend(id, CardDraft(account = account)))
+        wallet = {
+            if (arrived) record(JSONArray().put(it.getJSONObject(1)))
+            207 to """{"results":[${refusedPart(0)},$FEE_FAILED]}"""
+        }
+        assertEquals(false, send())
+        assertEquals(CardStatus.FAILED, status(id))
+        return id
+    }
+
+    /** A card whose transaction is in Wallet, and a record that may be its fee. */
+    private fun similar(amount: String = "1250.00"): Long {
+        val id = accepted(amount = amount)
+        wallet = {
+            record(it)
+            recorded.last().put("note", "changed by hand")
+            throw IOException("dropped")
+        }
+        assertEquals(false, send())
+        assertEquals(CardStatus.PARTIAL, status(id))
+        return id
+    }
+
+    private fun amount(record: JSONObject) = record.getJSONObject("amount").getDouble("value")
+    private fun amounts(body: String) = JSONArray(body).objects().map(::amount)
 
     /** The app itself has no token in these tests, so its own worker sends nothing. */
     @Test

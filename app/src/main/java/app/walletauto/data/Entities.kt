@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.Relation
 import java.io.Serializable
 import java.math.BigDecimal
 
@@ -79,13 +80,14 @@ data class ReviewCard(
     @ColumnInfo(defaultValue = "0") val linkNumber: Boolean = false,
 )
 
-/** A card with its fee, if it has one, and the original text and times of its message. */
+/** A card with its fee, if it has one, the original text and times of its message, and once accepted its queued copy. */
 data class PendingCard(
     @Embedded val card: ReviewCard,
     val body: String,
     val sentAt: Long?,
     val receivedAt: Long,
     @Embedded("fee_") val fee: CardFee?,
+    @Relation(parentColumn = "id", entityColumn = "cardId") val items: List<OutboxItem>,
 ) {
     /** What `occurredAt` was before any edit by hand. */
     val messageTime get() = messageTime(sentAt, receivedAt)

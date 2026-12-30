@@ -5,6 +5,7 @@ import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.FeeMethod
 import app.walletauto.data.FeeType
+import app.walletauto.data.OutboxItem
 import app.walletauto.data.OutboxKind
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.TransactionType
@@ -114,6 +115,17 @@ class AcceptanceTest {
         assertEquals("InstaPay transfer · 1199.50 USD", main(typed, dollars).note())
         assertEquals("the account has the message's currency", "InstaPay transfer", main(typed, dollars.copy(currency = "EGP")).note())
         assertEquals("the account moved", setOf(CardField.AMOUNT), missing(typed, null, "USD"))
+    }
+
+    @Test
+    fun `the error that decides how a card is sent again`() {
+        fun error(vararg errors: SendError?) =
+            errorOf(errors.map { OutboxItem(cardId = 1, kind = OutboxKind.MAIN, payload = "", lastError = it?.with("why")) })
+        val (refused, unclear, similar) = SendError.entries
+        assertEquals(null, error(null, null))
+        assertEquals(refused, error(refused, null))
+        assertEquals("search first", unclear, error(refused, unclear))
+        assertEquals("already searched for", similar, error(similar, unclear))
     }
 
     @Test

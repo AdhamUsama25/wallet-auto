@@ -38,7 +38,10 @@ import retrofit2.Response
 /** Shared by every [RecordSender], because a replaced worker may still be finishing a card when the next one starts. */
 private val oneRunAtATime = Mutex()
 
-/** Why an item is not in Wallet, for [OutboxItem.lastError]: [code], then a space and Wallet's own words if it gave any. */
+/**
+ * Why an item is not in Wallet, for [OutboxItem.lastError]: [code], then a space and Wallet's own words if it gave any.
+ * In the order of [errorOf].
+ */
 enum class SendError(val code: String, val message: Int) {
     /** Sending the same again is of no use. */
     REFUSED("refused", R.string.error_refused),
@@ -56,6 +59,12 @@ fun sendError(lastError: String): Pair<SendError, String?> {
         ?: return SendError.REFUSED to lastError // saved before there were codes
     return error to lastError.substringAfter(' ', "").ifEmpty { null }
 }
+
+/**
+ * What decides how a card with these [items] may be sent again. SIMILAR_RECORD comes from the two searches that also
+ * settled the other item, so it wins over an older UNCLEAR.
+ */
+fun errorOf(items: List<OutboxItem>): SendError? = items.mapNotNull { it.lastError }.maxOfOrNull { sendError(it).first }
 
 /**
  * Sends accepted cards to Wallet. A card is SENDING from before its request leaves the phone until the answer is saved.

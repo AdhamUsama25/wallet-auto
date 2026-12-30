@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -113,6 +114,9 @@ class ReviewViewModel @Inject constructor(
 
     val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val notRecorded = dao.countCards(statusesOf(NOT_RECORDED_STATES))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     fun show(filter: CardFilter) {
         savedState[FILTER] = filter
     }
@@ -152,6 +156,7 @@ fun ReviewScreen(
     val names by viewModel.names.collectAsStateWithLifecycle()
     val feeTypes by viewModel.feeTypes.collectAsStateWithLifecycle()
     val paused by viewModel.paused.collectAsStateWithLifecycle()
+    val notRecorded by viewModel.notRecorded.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) filtered?.cards?.asReversed() else filtered?.cards
     ReportDrawnWhen { filtered != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
@@ -184,25 +189,15 @@ fun ReviewScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.review_title)) },
                 actions = {
-                    val reverse = stringResource(R.string.review_reverse)
-                    TextButton(
-                        {
-                            viewModel.reverseOrder()
-                            list.requestScrollToItem(0)
-                        },
-                        Modifier.semantics { onClick(reverse, null) },
-                    ) {
-                        Icon(painterResource(R.drawable.ic_reverse), null)
-                        Text(
-                            stringResource(
-                                if (viewModel.oldestFirst) R.string.review_oldest_first else R.string.review_newest_first,
-                            ),
-                        )
+                    OrderButton(viewModel.oldestFirst) {
+                        viewModel.reverseOrder()
+                        list.requestScrollToItem(0)
                     }
                     Menu(open)
                 },
             )
         },
+        bottomBar = { MainBar(notRecordedOpen = false, notRecorded) { open("notRecorded") } },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             paused?.let { PausedBanner(it) { open("token") } }
@@ -215,37 +210,32 @@ fun ReviewScreen(
             }
             when {
                 cards == null -> {}
-                cards.isEmpty() -> Column(
-                    Modifier.fillMaxSize().padding(32.dp),
-                    Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                    Alignment.CenterHorizontally,
-                ) {
-                    val on = filtered?.filter?.on == true
-                    Text(
-                        stringResource(if (on) R.string.filter_empty else R.string.review_empty),
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        stringResource(if (on) R.string.filter_empty_hint else R.string.review_empty_hint),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                cards.isEmpty() ->
+                    NoCards(filtered?.filter?.on == true, R.string.review_empty, R.string.review_empty_hint)
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     list,
                     PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(cards, key = { it.card.id }) {
-                        CardItem(
-                            it, names, feeTypes, it.card.id == outlined,
-                            onEdit = { open("edit/${it.card.id}") },
-                            onFee = { openFee = it.card.id },
-                            onOpenMessage = { openCard = it.card.id },
-                            onReject = { rejecting = it.card.id },
-                            onAccept = { viewModel.accept(it.card.id) },
-                        )
+                    items(cards, key = { it.card.id }) { item ->
+                        val id = item.card.id
+                        CardItem(item, names, feeTypes, id == outlined) { missing ->
+                            FlowRow(Modifier.align(Alignment.End)) {
+                                TextButton({ openCard = id }) { Text(stringResource(R.string.review_open_message)) }
+                                TextButton({ openFee = id }) {
+                                    Text(stringResource(if (item.fee?.enabled == true) R.string.fee_edit else R.string.fee_add))
+                                }
+                                TextButton({ open("edit/$id") }) { Text(stringResource(R.string.review_edit)) }
+                            }
+                            FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
+                                DeleteButton(R.string.card_reject) { rejecting = id }
+                                // The account's currency is not known until the names are loaded.
+                                Button({ viewModel.accept(id) }, enabled = names != null && missing.isEmpty()) {
+                                    Text(stringResource(R.string.card_accept))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -262,16 +252,40 @@ fun ReviewScreen(
         }
     }
     cards?.find { it.card.id == rejecting }?.let { (card) ->
-        RejectDialog(card, {
+        DeleteDialog(card, R.string.reject_title, R.string.reject_text, R.string.card_reject, {
             viewModel.reject(card.id)
             rejecting = null
         }) { rejecting = null }
     }
 }
 
+@Composable
+internal fun OrderButton(oldestFirst: Boolean, onReverse: () -> Unit) {
+    val reverse = stringResource(R.string.review_reverse)
+    TextButton(onReverse, Modifier.semantics { onClick(reverse, null) }) {
+        Icon(painterResource(R.drawable.ic_reverse), null)
+        Text(stringResource(if (oldestFirst) R.string.review_oldest_first else R.string.review_newest_first))
+    }
+}
+
+/** [title] and [hint] are for when no filter is on. */
+@Composable
+internal fun NoCards(filtered: Boolean, title: Int, hint: Int) = Column(
+    Modifier.fillMaxSize().padding(32.dp),
+    Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    Alignment.CenterHorizontally,
+) {
+    Text(
+        stringResource(if (filtered) R.string.filter_empty else title),
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+    )
+    Text(stringResource(if (filtered) R.string.filter_empty_hint else hint), textAlign = TextAlign.Center)
+}
+
 /** Shown until sending goes on, like the notification of [SendState]. */
 @Composable
-private fun PausedBanner(reason: PauseReason, onOpenToken: () -> Unit) = Card(
+internal fun PausedBanner(reason: PauseReason, onOpenToken: () -> Unit) = Card(
     Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer),
 ) {
@@ -307,17 +321,15 @@ private fun Menu(open: (route: String) -> Unit) {
     }
 }
 
+/** [notice] comes first. [buttons] get what [missing] found. */
 @Composable
-private fun CardItem(
+internal fun CardItem(
     item: PendingCard,
     names: List<WalletCacheItem>?,
     feeTypes: List<FeeType>?,
-    outlined: Boolean,
-    onEdit: () -> Unit,
-    onFee: () -> Unit,
-    onOpenMessage: () -> Unit,
-    onReject: () -> Unit,
-    onAccept: () -> Unit,
+    outlined: Boolean = false,
+    notice: @Composable () -> Unit = {},
+    buttons: @Composable ColumnScope.(missing: Set<CardField>) -> Unit,
 ) {
     val card = item.card
     val notUnderstood = card.type == TransactionType.NOT_UNDERSTOOD
@@ -328,6 +340,7 @@ private fun CardItem(
         border = if (outlined) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
+            notice()
             val type = stringResource(typeName(card.type))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
@@ -368,18 +381,7 @@ private fun CardItem(
             } else {
                 Text(time)
             }
-            FlowRow(Modifier.align(Alignment.End)) {
-                TextButton(onOpenMessage) { Text(stringResource(R.string.review_open_message)) }
-                TextButton(onFee) { Text(stringResource(if (fee == null) R.string.fee_add else R.string.fee_edit)) }
-                TextButton(onEdit) { Text(stringResource(R.string.review_edit)) }
-            }
-            FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
-                TextButton(onReject, colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {
-                    Text(stringResource(R.string.card_reject))
-                }
-                // The account's currency is not known until the names are loaded.
-                Button(onAccept, enabled = names != null && missing.isEmpty()) { Text(stringResource(R.string.card_accept)) }
-            }
+            buttons(missing)
         }
     }
 }
@@ -405,17 +407,21 @@ internal fun Missing(fields: Collection<CardField>, currency: String?, accountCu
 internal fun NoCategory(modifier: Modifier = Modifier) =
     Text(stringResource(R.string.card_no_category), modifier, color = MaterialTheme.colorScheme.tertiary)
 
-/** CARD-5 */
 @Composable
-private fun RejectDialog(card: ReviewCard, onReject: () -> Unit, onClose: () -> Unit) = AlertDialog(
+internal fun DeleteButton(label: Int, onClick: () -> Unit) =
+    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+        Text(stringResource(label))
+    }
+
+/** CARD-5 and CARD-9 */
+@Composable
+internal fun DeleteDialog(
+    card: ReviewCard, title: Int, text: Int, action: Int, onDelete: () -> Unit, onClose: () -> Unit,
+) = AlertDialog(
     onClose,
-    {
-        TextButton(onReject, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-            Text(stringResource(R.string.card_reject))
-        }
-    },
+    { DeleteButton(action, onDelete) },
     dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
-    title = { Text(stringResource(R.string.reject_title)) },
+    title = { Text(stringResource(title)) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             Text(
@@ -428,14 +434,14 @@ private fun RejectDialog(card: ReviewCard, onReject: () -> Unit, onClose: () -> 
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Text(stringResource(R.string.reject_text))
+            Text(stringResource(text))
         }
     },
 )
 
 /** Under the amount and drawn like it, because it becomes a second record. [currency] is the account's, like the record. */
 @Composable
-private fun FeeLine(fee: CardFee, name: String?, currency: String?) {
+internal fun FeeLine(fee: CardFee, name: String?, currency: String?) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val label = stringResource(R.string.fee_separate)
         Text(

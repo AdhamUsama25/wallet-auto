@@ -34,6 +34,9 @@ import app.walletauto.data.CardStatus
 import app.walletauto.data.FeeMethod
 import app.walletauto.data.FeeType
 import app.walletauto.data.MappingKind
+import app.walletauto.data.OutboxItem
+import app.walletauto.data.OutboxKind
+import app.walletauto.data.OutboxStatus
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.Rule as CardRule
 import app.walletauto.data.SmsMessage
@@ -43,6 +46,7 @@ import app.walletauto.data.WalletDatabase
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -423,6 +427,114 @@ class EditCardScreenTest {
         assertEquals(true, CardField.AMOUNT in card()!!.editedFields)
     }
 
+    @Test
+    fun editingAFailedCardReplacesItsQueuedCopy() {
+        showAccepted(CardStatus.FAILED, OutboxKind.MAIN to "refused Bad name", OutboxKind.FEE to "refused")
+        node(R.string.error_refused).assertIsDisplayed()
+        rule.onNodeWithText("Bad name", substring = true).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.edit_save)).assertDoesNotExist()
+        type(R.string.edit_merchant, "New name")
+        node(R.string.edit_save_send).performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals("New name" to CardStatus.QUEUED, card()!!.let { it.merchant to it.status })
+        assertEquals(listOf(OutboxKind.MAIN, OutboxKind.FEE), items().map { it.kind })
+        assertEquals(listOf(OutboxStatus.QUEUED), items().map { it.status }.distinct())
+        assertEquals("New name", JSONObject(items()[0].payload).getString("counterParty"))
+    }
+
+    @Test
+    fun aTransactionInWalletIsLockedAndOnlyItsFeeIsEdited() {
+        showAccepted(CardStatus.PARTIAL, OutboxKind.MAIN to null, OutboxKind.FEE to "refused")
+        node(R.string.edit_main_locked).assertIsDisplayed()
+        rule.onNodeWithText("Everyday", substring = true).assertIsDisplayed()
+        for (label in listOf(R.string.edit_amount, R.string.edit_merchant, R.string.card_note)) field(label).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.edit_change_date)).assertDoesNotExist()
+        tap(R.string.fee_add)
+        node(R.string.edit_save_send).assertIsNotEnabled() // without a fee nothing is left to send
+        tap(R.string.fee_add)
+        type(R.string.fee_value, "7")
+        node(R.string.edit_save_send).performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(listOf(null, -7.0), amounts())
+    }
+
+    @Test
+    fun aFeeInWalletIsLockedAndOnlyItsTransactionIsEdited() {
+        showAccepted(CardStatus.PARTIAL, OutboxKind.MAIN to "refused", OutboxKind.FEE to null)
+        node(R.string.edit_fee_locked).assertExists()
+        rule.onNodeWithText(text(R.string.fee_add)).assertDoesNotExist()
+        field(R.string.fee_value).assertDoesNotExist()
+        type(R.string.edit_amount, "60")
+        node(R.string.edit_save_send).performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(listOf(null, -60.0), amounts())
+        assertEquals(500L, fee()!!.amountMinor)
+    }
+
+    @Test
+    fun aSimilarRecordAsksBeforeSending() {
+        showAccepted(CardStatus.FAILED, OutboxKind.MAIN to SendError.SIMILAR_RECORD.code)
+        node(R.string.edit_save_send).performClick()
+        inDialog(text(R.string.cancel)).performClick()
+        assertEquals(CardStatus.FAILED, card()!!.status)
+        node(R.string.edit_save_send).performClick()
+        inDialog(text(R.string.similar_send)).performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(CardStatus.QUEUED, card()!!.status)
+    }
+
+    /** The worker takes the card while it is being edited, and then cannot send it. */
+    @Test
+    fun aCardThatIsBeingSentCannotBeSavedAndKeepsWhatWasTyped() {
+        showAccepted(CardStatus.QUEUED, OutboxKind.MAIN to null, sent = false)
+        type(R.string.edit_merchant, "Typed")
+        for (status in listOf(CardStatus.SENDING, CardStatus.VERIFYING)) {
+            runBlocking { db.dao().setStatus(cardId, status) }
+            rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_gone)), 5_000)
+            rule.runOnIdle { viewModel!!.resend(CardDraft(merchant = "Late"), confirmed = true) }
+            rule.waitForIdle()
+            assertEquals("SHOP", card()!!.merchant)
+        }
+        runBlocking { db.dao().setStatus(cardId, CardStatus.QUEUED) }
+        rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_save_send)), 5_000)
+        field(R.string.edit_merchant).performScrollTo().assertTextContains("Typed")
+    }
+
+    /** What was typed for the transaction must not stop its fee, or change it. */
+    @Test
+    fun aTransactionRecordedWhileItIsEditedBecomesLocked() {
+        showAccepted(CardStatus.QUEUED, OutboxKind.MAIN to null, OutboxKind.FEE to null, sent = false)
+        type(R.string.edit_amount, "")
+        node(R.string.edit_save_send).assertIsNotEnabled()
+        runBlocking {
+            val (main, fee) = items()
+            db.dao().inTransaction {
+                db.dao().update(main.copy(status = OutboxStatus.SENT, walletRecordId = "r1"))
+                db.dao().update(fee.copy(status = OutboxStatus.FAILED, lastError = "refused"))
+                db.dao().leaveToUser(cardId)
+            }
+        }
+        rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_main_locked)), 5_000)
+        node(R.string.edit_save_send).assertIsEnabled().performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(listOf(null, -5.0), amounts())
+        assertEquals(-125_000L, card()!!.amountMinor)
+    }
+
+    private fun items() = runBlocking { db.dao().cardWithItems(cardId).first().single().items.sortedBy { it.id } }
+
+    /** Null for the part that was in Wallet before. */
+    private fun amounts() = items().map { JSONObject(it.payload).optJSONObject("amount")?.getDouble("value") }
+
+    /** A card in Everyday with a fee of 5 pounds if it has a fee item. Null for an item that is in Wallet, or just [sent] false. */
+    private fun showAccepted(status: CardStatus, vararg items: Pair<OutboxKind, String?>, sent: Boolean = true) {
+        opens = R.string.edit_save_send
+        show(items.toMap(), sent) { it.copy(status = status, accountId = "a1", editedFields = setOf(CardField.ACCOUNT)) }
+    }
+
+    /** The button that says the screen is loaded. */
+    private var opens = R.string.edit_save
+
     private fun fee() = runBlocking { db.dao().fee(cardId) }
     private fun card() = runBlocking { db.dao().card(cardId) }
 
@@ -439,8 +551,17 @@ class EditCardScreenTest {
     }
 
     /** Opens the screen on a new card and returns the card. */
-    private fun show(change: (ReviewCard) -> ReviewCard = { it }): ReviewCard {
+    private fun show(change: (ReviewCard) -> ReviewCard = { it }) = show(emptyMap(), false, change)
+
+    private fun show(items: Map<OutboxKind, String?>, sent: Boolean, change: (ReviewCard) -> ReviewCard): ReviewCard {
         cardId = add("a", change)
+        runBlocking {
+            for ((kind, error) in items) {
+                val state = if (error != null) OutboxStatus.FAILED else if (sent) OutboxStatus.SENT else OutboxStatus.QUEUED
+                db.dao().insert(OutboxItem(cardId = cardId, kind = kind, payload = "{}", status = state, lastError = error))
+            }
+            if (OutboxKind.FEE in items) db.dao().save(CardFee(cardId, 2, enabled = true, amountMinor = 500, isManual = true))
+        }
         restoration.setContent {
             if (!closed) {
                 EditCardScreen({ closed = true }, viewModel = viewModel!!, pickers = pickers)
@@ -463,7 +584,7 @@ class EditCardScreenTest {
             viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao(), enricher, acceptance)
             closed = false
         }
-        rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_save)), 5_000)
+        rule.waitUntilExactlyOneExists(hasText(text(opens)), 5_000)
     }
 
     private fun save() {

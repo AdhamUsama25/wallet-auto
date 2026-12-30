@@ -24,6 +24,9 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -120,6 +123,25 @@ class ReviewScreenTest {
         rule.waitUntilDoesNotExist(hasText(text(R.string.paused_title)), 5_000)
     }
 
+    /** Whatever the filters are. */
+    @Test
+    fun theNavigationCountsTheCardsThatAreNotRecorded() {
+        add("SHOP")
+        show()
+        waitFor("SHOP")
+        val statuses = CardStatus.entries - CardStatus.PENDING
+        val ids = statuses.mapIndexed { index, status -> add("ACCEPTED", SENT + index, status = status) }
+        fun badge(count: Int) = hasContentDescription(context.getString(R.string.not_recorded_count, count.toString()))
+        rule.waitUntilExactlyOneExists(badge(statuses.size), 5_000)
+        rule.runOnIdle { viewModel!!.show(CardFilter(type = TransactionType.ATM)) }
+        rule.waitForIdle()
+        rule.onNode(badge(statuses.size)).assertIsDisplayed()
+        node(text(R.string.not_recorded_title)).performClick()
+        rule.runOnIdle { assertEquals("notRecorded", opened) }
+        runBlocking { ids.forEach { db.dao().deleteCard(it, SENT) } }
+        rule.waitUntilDoesNotExist(hasContentDescription("Cards not recorded", substring = true), 5_000)
+    }
+
     @Test
     fun aNewCardShowsAboveTheFirstOneButDoesNotMoveAScrolledList() {
         for (i in 1..30) add("SHOP $i", SENT + i)
@@ -143,7 +165,7 @@ class ReviewScreenTest {
         cardToShow = ids[9]
         show()
         waitFor("SHOP 10")
-        rule.onNode(isSelected()).assertIsDisplayed().assert(hasAnyDescendant(hasText("SHOP 10")))
+        rule.onNode(isSelected() and hasAnyAncestor(hasScrollToIndexAction())).assertIsDisplayed().assert(hasAnyDescendant(hasText("SHOP 10")))
         assertNull(cardToShow) // so nothing repeats it
 
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
@@ -154,7 +176,7 @@ class ReviewScreenTest {
         node("SHOP 30").assertIsDisplayed()
         assertEquals(cardToShow, add("LATE", SENT))
         waitFor("LATE")
-        rule.onNode(isSelected()).assertIsDisplayed().assert(hasAnyDescendant(hasText("LATE")))
+        rule.onNode(isSelected() and hasAnyAncestor(hasScrollToIndexAction())).assertIsDisplayed().assert(hasAnyDescendant(hasText("LATE")))
     }
 
     /** T27. A new view model reads the saved order, as after reopening the app. */
@@ -529,6 +551,16 @@ class MainActivityTest {
     /** The screen needs its Hilt-injected view model, so this also proves injection works. */
     @Test
     fun opensOnTheReviewScreen() {
-        rule.onNodeWithText(rule.activity.getString(R.string.review_title)).assertIsDisplayed()
+        rule.onAllNodesWithText(rule.activity.getString(R.string.review_title)).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun theNotRecordedScreenOpensFromTheMainNavigationAndGoesBack() {
+        val hint = hasText(rule.activity.getString(R.string.review_newest_first))
+        rule.onNodeWithText(rule.activity.getString(R.string.not_recorded_title)).performClick()
+        rule.onAllNodesWithText(rule.activity.getString(R.string.not_recorded_title)).assertCountEquals(2)
+        rule.onNode(hint).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.review_title)).performClick()
+        rule.onAllNodesWithText(rule.activity.getString(R.string.review_title)).assertCountEquals(2)
     }
 }

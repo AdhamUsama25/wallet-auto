@@ -3,6 +3,7 @@ package app.walletauto
 import app.walletauto.data.AccountMapping
 import app.walletauto.data.CardField
 import app.walletauto.data.CardWithSender
+import app.walletauto.data.FeeType
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.Rule
 import app.walletauto.data.WalletDao
@@ -30,6 +31,17 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
             if (saved) recalculate(cardId)
         }
         return saved
+    }
+
+    /**
+     * [edit] for a card that was accepted before. Links and rules made since then do not change it, only its fee follows.
+     * [edit] is null if the transaction is in Wallet, and [editFee] false if the fee is. Only inside a transaction.
+     */
+    suspend fun editAccepted(cardId: Long, fee: FeeDraft?, editFee: Boolean, edit: ((ReviewCard) -> ReviewCard)?) {
+        if (edit != null) dao.update(edit(dao.card(cardId)!!))
+        if (!editFee) return
+        if (fee != null) saveFee(cardId, fee)
+        updateFee(dao.card(cardId)!!, dao.feeTypesNow())
     }
 
     /** Marks the fee as edited only if it ends up different from what the app makes of it. */
@@ -89,16 +101,23 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
         val feeTypes = dao.feeTypesNow()
         return cards.count { (card, sender) ->
             val enriched = enrich(card, sender, rules)
-            val oldFee = dao.fee(card.id)
-            val fee = feeOf(enriched, feeTypes, oldFee)
             if (enriched != card) dao.update(enriched)
-            if (fee != oldFee) if (fee == null) dao.deleteFee(card.id) else dao.save(fee)
-            enriched != card || fee != oldFee
+            updateFee(enriched, feeTypes) || enriched != card
         }
     }
 
-    private class RollBack : Exception()
+    /** Returns whether it changed. */
+    private suspend fun updateFee(card: ReviewCard, types: List<FeeType>): Boolean {
+        val old = dao.fee(card.id)
+        val fee = feeOf(card, types, old)
+        if (fee == old) return false
+        if (fee == null) dao.deleteFee(card.id) else dao.save(fee)
+        return true
+    }
 }
+
+/** Thrown inside a transaction to undo it. */
+internal class RollBack : Exception()
 
 /**
  * MAP-2 and MAP-3. [links] are all those with the card's digits, whatever their sender. Null when they

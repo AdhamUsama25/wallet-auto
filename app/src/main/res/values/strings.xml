@@ -52,6 +52,37 @@
     <string name="error_unclear">Wallet had an error, so this may or may not be recorded. The app looks for it in Wallet before sending it again.</string>
     <string name="error_similar">A similar record is already in Wallet, with the same account, time and amount but another name or description. Check it in Wallet before you send this one.</string>
 
+    <string name="not_recorded_title">Not recorded</string>
+    <string name="not_recorded_count">Cards not recorded: %s</string>
+    <string name="not_recorded_empty">No accepted card is waiting</string>
+    <string name="not_recorded_empty_hint">A card you accept stays here until it is in Wallet.</string>
+    <string name="waiting_queued">Waiting to be sent. The app sends it by itself once there is a connection and Wallet allows it.</string>
+    <string name="waiting_sending">Being sent now.</string>
+    <string name="waiting_verifying">It is not clear yet whether Wallet recorded this. The app looks for it there before it sends anything again.</string>
+    <string name="part_main_sent">The transaction is in Wallet. Only its fee is missing.</string>
+    <string name="part_fee_sent">The fee is in Wallet. Only the transaction is missing.</string>
+    <string name="wallet_says">Wallet’s answer</string>
+    <string name="wallet_says_fee">Wallet’s answer about the fee</string>
+    <string name="retry">Try again</string>
+    <string name="retry_before_edit">Tap Try again first. If the card is still here after that, you can edit it.</string>
+    <string name="similar_title">Send this card anyway?</string>
+    <string name="similar_text">If the record in Wallet is the same transaction, sending this card records it twice. In that case, delete the card instead.</string>
+    <string name="similar_send">Send</string>
+    <string name="delete_title">Delete this card?</string>
+    <string name="delete_text">The card and its message text will be deleted from the app now, and cannot be restored. It will not be sent to Wallet.</string>
+    <string name="delete_text_partial">The part already recorded stays in Wallet. The card and its message text will be deleted from the app now, and cannot be restored. The missing part will not be sent.</string>
+    <string name="delete_text_unclear">The card and its message text will be deleted from the app now, and cannot be restored. This transaction may already be in Wallet, and the app will not look for it anymore.</string>
+    <string name="resend_all">Resend all</string>
+    <string name="resend_count">Cards to send: %s</string>
+    <string name="resend_skipped">Skipped, because they need you to edit or check them: %s</string>
+    <string name="resend_running">Resend all: not finished yet</string>
+    <string name="resend_finished">Resend all: finished</string>
+    <string name="resend_recorded">Recorded in Wallet: %s</string>
+    <string name="resend_remaining">Still not recorded: %s</string>
+    <string name="resend_waiting">Cards are sent one after another once there is a connection, even if you leave this screen.</string>
+    <string name="blocked_paused">Sending is paused, so nothing is sent now.</string>
+    <string name="blocked_wait">Wallet asked the app to wait, so nothing is sent now. Minutes left: %s</string>
+
     <string name="permissions_title">Permissions</string>
     <string name="permission_granted">Allowed</string>
     <string name="permission_not_granted">Not allowed</string>
@@ -139,6 +170,9 @@
     <string name="edit_use_message_time">Use the message time</string>
     <string name="edit_save">Save</string>
     <string name="edit_save_accept">Save and accept</string>
+    <string name="edit_save_send">Save and send</string>
+    <string name="edit_main_locked">The transaction can no longer be changed here. You can edit and send only the fee.</string>
+    <string name="edit_fee_locked">The fee can no longer be changed here. You can edit and send only the transaction.</string>
     <string name="edit_original_amount">The amount in the message is %1$s. Enter it in %2$s.</string>
     <string name="edit_amount_missing">Enter the amount.</string>
     <string name="edit_amount_wrong">Enter a number such as 1250.50, without a minus sign.</string>
@@ -146,7 +180,7 @@
     <string name="edit_type_missing">Choose the type, so the app knows whether the money went out or came in.</string>
     <string name="edit_too_long">Use 255 characters at most.</string>
     <string name="edit_time_too_late">The time cannot be more than 24 hours from now.</string>
-    <string name="edit_gone">This card is no longer waiting for review, so it cannot be edited.</string>
+    <string name="edit_gone">This card cannot be edited now. It was already answered or recorded, or the app is still sending it or looking for it in Wallet.</string>
 
     <string name="fee_title">Fee</string>
     <string name="fee_add">Add fee</string>

@@ -48,11 +48,16 @@ class MainActivity : ComponentActivity() {
                     if (openToken) navigation.navigate("token") { launchSingleTop = true }
                     openToken = false
                 }
+                // A second tap does not open a second copy.
+                val open: (String) -> Unit = { route -> navigation.navigate(route) { launchSingleTop = true } }
                 NavHost(navigation, startDestination = "review") {
-                    composable("review") { ReviewScreen(navigation::navigate, cardToShow, { cardToShow = null }) }
+                    composable("review") { ReviewScreen(open, cardToShow, { cardToShow = null }) }
+                    composable("notRecorded") {
+                        NotRecordedScreen(open, { navigation.popBackStack("review", inclusive = false) })
+                    }
                     composable("edit/{cardId}", listOf(navArgument("cardId") { type = NavType.LongType })) {
-                        // Not popBackStack(): a second tap would close the review screen too.
-                        val close: () -> Unit = { navigation.popBackStack("review", inclusive = false) }
+                        // Not popBackStack(): a second tap would close the screen below too.
+                        val close: () -> Unit = { navigation.popBackStack("edit/{cardId}", inclusive = true) }
                         TitledScreen(R.string.edit_title, close) { EditCardScreen(close, it) }
                     }
                     composable("permissions") {

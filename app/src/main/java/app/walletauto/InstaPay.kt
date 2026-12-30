@@ -20,6 +20,21 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getBoolean("oldest_first", false)
         set(value) = prefs.edit { putBoolean("oldest_first", value) }
 
+    /** The same for the cards that are not recorded. */
+    var notRecordedOldestFirst: Boolean
+        get() = prefs.getBoolean("not_recorded_oldest_first", false)
+        set(value) = prefs.edit { putBoolean("not_recorded_oldest_first", value) }
+
+    /** Null once the user has closed its summary. Written before returning, so that it never counts a deleted card. */
+    var resendRun: ResendRun?
+        get() = prefs.getStringSet("resend_cards", null)?.let { cards ->
+            ResendRun(cards.mapTo(mutableSetOf()) { it.toLong() }, prefs.getInt("resend_skipped", 0))
+        }
+        set(value) = prefs.edit(commit = true) {
+            putStringSet("resend_cards", value?.cards?.mapTo(mutableSetOf()) { it.toString() })
+            putInt("resend_skipped", value?.skipped ?: 0)
+        }
+
     /** Messages that arrived before this are never imported. It is the first launch until something sets it. */
     var importStart: Long
         get() {

@@ -60,6 +60,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardField
+import app.walletauto.data.CardStatus
+import app.walletauto.data.OutboxKind
+import app.walletauto.data.OutboxStatus
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletDao
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,8 +82,8 @@ class EditCardViewModel @Inject constructor(
 ) : ViewModel() {
     private val cardId: Long = checkNotNull(savedState["cardId"])
 
-    /** Null until loaded, then empty if the card was deleted or is no longer pending. */
-    val card = dao.pendingCards().map { cards -> cards.filter { it.card.id == cardId } }
+    /** Null until loaded, then empty if the card was deleted or cannot be edited now. */
+    val card = dao.cardWithItems(cardId).map { cards -> cards.filter { it.canEdit } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -94,16 +97,24 @@ class EditCardViewModel @Inject constructor(
         private set
 
     /** If the card is gone, [card] says so and nothing is saved. */
-    fun save(draft: CardDraft, accept: Boolean = false) = viewModelScope.launch {
-        saving = true
-        val done = if (accept) acceptance.saveAndAccept(cardId, draft.fee, draft::applyTo)
+    fun save(draft: CardDraft, accept: Boolean = false) = save {
+        if (accept) acceptance.saveAndAccept(cardId, draft.fee, draft::applyTo)
         else enricher.edit(cardId, draft.fee, draft::applyTo)
+    }
+
+    /** For a card that was accepted before. [confirmed] as in [Acceptance.retry]. */
+    fun resend(draft: CardDraft, confirmed: Boolean) =
+        save { acceptance.saveAndResend(cardId, draft.fee, confirmed, draft::applyTo) }
+
+    private fun save(write: suspend () -> Boolean) = viewModelScope.launch {
+        saving = true
+        val done = write()
         // A second tap finds the card already accepted, which does not undo the first.
         if (done) saved = true else saving = false
     }
 }
 
-private enum class Dialog { MESSAGE, ACCOUNT, CATEGORY, LABELS, DATE, TIME }
+private enum class Dialog { MESSAGE, ACCOUNT, CATEGORY, LABELS, DATE, TIME, SIMILAR }
 
 /** Only the body. Every way out except Save drops the changes. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,6 +148,13 @@ fun EditCardScreen(
         return
     }
     val card = item.card
+    /** CARD-10: what is in Wallet already is shown, but cannot change. */
+    val inWallet = item.items.filter { it.status == OutboxStatus.SENT }.map { it.kind }
+    val mainLocked = OutboxKind.MAIN in inWallet
+    val feeLocked = OutboxKind.FEE in inWallet
+    LaunchedEffect(mainLocked, feeLocked) { // what was typed before it was recorded
+        if (mainLocked) draft = CardDraft(fee = draft.fee) else if (feeLocked) draft = draft.copy(fee = null)
+    }
     val type = draft.type ?: card.type
     val occurredAt = draft.occurredAt ?: card.occurredAt
     val account = draft.account ?: card.accountId.orEmpty()
@@ -145,7 +163,7 @@ fun EditCardScreen(
     /** MAP-6: the saved amount is no use to this account, so the field starts empty. */
     val otherCurrency = draft.amount == null && card.amountMinor != null && differ(card.currency, accountCurrency)
     val feeBasis = draft.feeBasis(card)
-    val untouchedFee = feeOf(feeBasis, feeTypes, item.fee)
+    val untouchedFee = if (feeLocked) item.fee else feeOf(feeBasis, feeTypes, item.fee)
     val feeDraft = draft.fee ?: untouchedFee.toDraft()
     val fee = if (draft.fee == null) untouchedFee else feeDraft.applyTo(feeBasis, feeTypes, item.fee)
     fun problemsNow() = draft.problems(card, System.currentTimeMillis(), fee)
@@ -175,9 +193,27 @@ fun EditCardScreen(
             Arrangement.spacedBy(8.dp),
         ) {
             val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            if (card.status != CardStatus.PENDING) Column(wide, Arrangement.spacedBy(4.dp)) { NotRecordedReason(item) }
             if (card.type == TransactionType.NOT_UNDERSTOOD) MessageText(item.body, wide)
             TextButton({ dialog = Dialog.MESSAGE }, Modifier.padding(horizontal = 4.dp)) {
                 Text(stringResource(R.string.review_open_message))
+            }
+            if (mainLocked) {
+                Column(wide, Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.edit_main_locked))
+                    card.amountMinor?.let {
+                        val amount = BidiFormatter.getInstance().unicodeWrap(displayAmount(it, currency), TextDirectionHeuristics.LTR)
+                        Detail(R.string.edit_amount, amount)
+                    }
+                    Detail(R.string.edit_merchant, card.merchant.orEmpty())
+                    Detail(R.string.card_account, namesOf(names, CacheKind.ACCOUNT, setOfNotNull(card.accountId)))
+                    Detail(R.string.edit_time, displayTime(card.occurredAt))
+                }
+                FeeFields(
+                    feeDraft, fee, type, currency, feeTypes, problems[CardField.FEE],
+                    { change(draft.withFee(it, untouchedFee.toDraft())) }, Modifier.field(CardField.FEE),
+                )
+                return@Column
             }
             OutlinedTextField(
                 draft.amount ?: if (otherCurrency) "" else unsignedAmount(card),
@@ -235,7 +271,10 @@ fun EditCardScreen(
                     }
                 }
             }
-            FeeFields(
+            if (feeLocked) Column(wide, Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.edit_fee_locked))
+                item.fee?.let { FeeLine(it, feeTypes.find { type -> type.id == it.feeTypeId }?.name, currency) }
+            } else FeeFields(
                 feeDraft, fee, type, currency, feeTypes, problems[CardField.FEE],
                 { change(draft.withFee(it, untouchedFee.toDraft())) }, Modifier.field(CardField.FEE),
             )
@@ -321,7 +360,12 @@ fun EditCardScreen(
         }
         val incomplete = draft.stillMissing(card, fee, accountCurrency)
         fun save(accept: Boolean) {
-            if (problemsNow().isEmpty()) viewModel.save(draft, accept) else refused++
+            when {
+                problemsNow().isNotEmpty() -> refused++
+                card.status == CardStatus.PENDING -> viewModel.save(draft, accept)
+                errorOf(item.items) == SendError.SIMILAR_RECORD -> dialog = Dialog.SIMILAR
+                else -> viewModel.resend(draft, confirmed = false)
+            }
         }
         // One line at most, to leave room for the fields, and not one that a field already shows.
         Column(Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
@@ -332,9 +376,12 @@ fun EditCardScreen(
             Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             TextButton(onClose) { Text(stringResource(R.string.cancel)) }
-            OutlinedButton({ save(accept = false) }) { Text(stringResource(R.string.edit_save)) }
-            Button({ save(accept = true) }, enabled = names != null && incomplete.isEmpty()) {
-                Text(stringResource(R.string.edit_save_accept))
+            val pending = card.status == CardStatus.PENDING
+            if (pending) OutlinedButton({ save(accept = false) }) { Text(stringResource(R.string.edit_save)) }
+            // With the transaction in Wallet and no fee, there is nothing to send.
+            val ready = names != null && incomplete.isEmpty() && !(mainLocked && fee?.enabled != true)
+            Button({ save(accept = true) }, enabled = ready) {
+                Text(stringResource(if (pending) R.string.edit_save_accept else R.string.edit_save_send))
             }
         }
     }
@@ -343,6 +390,10 @@ fun EditCardScreen(
     when (dialog) {
         null -> {}
         Dialog.MESSAGE -> MessageDialog(item.body, close)
+        Dialog.SIMILAR -> SimilarDialog({
+            viewModel.resend(draft, confirmed = true)
+            close()
+        }, close)
         Dialog.ACCOUNT -> SinglePicker(CacheKind.ACCOUNT, draft.account ?: card.accountId, {
             pickAccount(it)
             close()

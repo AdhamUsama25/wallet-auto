@@ -111,13 +111,23 @@ interface WalletDao {
     @Query("SELECT * FROM sms_message WHERE id = :id")
     suspend fun message(id: Long): SmsMessage?
 
+    @Transaction
     @Query("$SELECT_CARDS WHERE status = 'PENDING' ORDER BY $NEWEST_FIRST")
     fun pendingCards(): Flow<List<PendingCard>>
+
+    /** Whatever its status. Empty if it was deleted. */
+    @Transaction
+    @Query("$SELECT_CARDS WHERE review_card.id = :id")
+    fun cardWithItems(id: Long): Flow<List<PendingCard>>
+
+    @Query("SELECT COUNT(*) FROM review_card WHERE status IN (:statuses)")
+    fun countCards(statuses: Set<CardStatus>): Flow<Int>
 
     /**
      * For [app.walletauto.CardFilter]. Null means any, and an empty [accountId] means none. [from] and [to] are both
      * included.
      */
+    @Transaction
     @Query(
         "$SELECT_CARDS WHERE status IN (:statuses) AND (:ready IS NULL OR ($IS_READY) = :ready) " +
             "AND (:accountId IS NULL OR IFNULL(accountId, '') = :accountId) AND (:type IS NULL OR type = :type) " +
@@ -187,6 +197,13 @@ interface WalletDao {
     /** What Wallet has not confirmed yet, the transaction before its fee. */
     @Query("SELECT * FROM outbox_item WHERE cardId = :cardId AND status != 'SENT' ORDER BY id")
     suspend fun itemsToSend(cardId: Long): List<OutboxItem>
+
+    @Query("SELECT kind FROM outbox_item WHERE cardId = :cardId AND status = 'SENT'")
+    suspend fun kindsInWallet(cardId: Long): List<OutboxKind>
+
+    /** Only inside the transaction that queues a new copy. What is in Wallet stays. */
+    @Query("DELETE FROM outbox_item WHERE cardId = :cardId AND status != 'SENT'")
+    suspend fun deleteItemsToSend(cardId: Long)
 
     @Update suspend fun update(item: OutboxItem)
 

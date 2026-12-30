@@ -9,6 +9,8 @@ import app.walletauto.data.CardStatus
 import app.walletauto.data.FeeType
 import app.walletauto.data.OutboxItem
 import app.walletauto.data.OutboxKind
+import app.walletauto.data.OutboxStatus
+import app.walletauto.data.PendingCard
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
@@ -23,6 +25,22 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Accepted, and what is in Wallet is known. While a card is SENDING or VERIFYING, nothing may change it. */
+private val CHANGEABLE = setOf(CardStatus.QUEUED, CardStatus.FAILED, CardStatus.PARTIAL)
+
+private val LEFT_TO_USER = setOf(CardStatus.FAILED, CardStatus.PARTIAL)
+
+/** For the buttons. [Acceptance] checks the same again when it makes the change. */
+val PendingCard.canRetry get() = card.status in LEFT_TO_USER
+val PendingCard.canDelete get() = card.status in CHANGEABLE
+
+/** An UNCLEAR part is looked for in Wallet as it was sent, so it must not change before that. */
+val PendingCard.canEdit
+    get() = card.status == CardStatus.PENDING || card.status in CHANGEABLE && errorOf(items) != SendError.UNCLEAR
+
+/** CARD-13: whether it can be sent as it is. The others need an edit, or a decision by the user. */
+val PendingCard.canResend get() = errorOf(items).let { it == null || it == SendError.UNCLEAR }
 
 /**
  * The user's answer to a card. Nothing reaches Wallet without [accept].
@@ -41,7 +59,7 @@ class Acceptance @Inject constructor(
      */
     suspend fun accept(cardId: Long): Boolean = withContext(NonCancellable) {
         var accepted = false
-        dao.inTransaction { accepted = queue(cardId) }
+        dao.inTransaction { accepted = pending(cardId)?.let { queue(it) } == true }
         if (accepted) SyncWorker.start(context) // only now, because the worker cannot see the card before the commit
         accepted
     }
@@ -56,7 +74,7 @@ class Acceptance @Inject constructor(
             var accepted = false
             dao.inTransaction {
                 saved = enricher.edit(cardId, fee, edit)
-                accepted = saved && queue(cardId)
+                accepted = saved && pending(cardId)?.let { queue(it) } == true
             }
             if (accepted) SyncWorker.start(context)
             saved
@@ -67,19 +85,87 @@ class Acceptance @Inject constructor(
         if (pending(cardId) != null) dao.deleteCard(cardId, now)
     }
 
+    /**
+     * Sends again what is not in Wallet, after a search if it may be there. [confirmed] means that the user wants it
+     * sent although Wallet has a similar record. Changes nothing if the card is not left to the user anymore.
+     */
+    suspend fun retry(cardId: Long, confirmed: Boolean = false) = withContext(NonCancellable) {
+        dao.inTransaction { requeue(cardId, confirmed) }
+        SyncWorker.start(context)
+    }
+
+    /** CARD-13. Skips a card that meanwhile needs the user. One that is waiting already only needs the worker. */
+    suspend fun resend(cardIds: Set<Long>) = withContext(NonCancellable) {
+        dao.inTransaction {
+            for (id in cardIds) if (errorOf(dao.itemsToSend(id)) != SendError.REFUSED) requeue(id, confirmed = false)
+        }
+        SyncWorker.start(context)
+    }
+
+    private suspend fun requeue(cardId: Long, confirmed: Boolean) {
+        if (dao.card(cardId)?.status !in LEFT_TO_USER) return
+        val items = dao.itemsToSend(cardId)
+        val error = errorOf(items)
+        if (error == SendError.SIMILAR_RECORD && !confirmed) return
+        for (item in items) dao.update(item.copy(status = OutboxStatus.QUEUED, lastError = null))
+        // Both items still have the account and time they were sent with, so one search finds either.
+        dao.setStatus(cardId, if (error == SendError.UNCLEAR) CardStatus.VERIFYING else CardStatus.QUEUED)
+    }
+
+    /**
+     * Edits the part of an accepted card that is not in Wallet, and queues it in place of the old copy. Returns false, and
+     * changes nothing, if the card is being sent, was sent or deleted, has to be looked for first, or would be incomplete.
+     * [confirmed] as in [retry].
+     */
+    suspend fun saveAndResend(
+        cardId: Long, fee: FeeDraft?, confirmed: Boolean, edit: (ReviewCard) -> ReviewCard,
+    ): Boolean = withContext(NonCancellable) {
+        try {
+            dao.inTransaction {
+                val error = errorOf(dao.itemsToSend(cardId))
+                if (
+                    dao.card(cardId)?.status !in CHANGEABLE || error == SendError.UNCLEAR ||
+                    error == SendError.SIMILAR_RECORD && !confirmed
+                ) throw RollBack()
+                val inWallet = dao.kindsInWallet(cardId)
+                enricher.editAccepted(
+                    cardId, fee, OutboxKind.FEE !in inWallet, edit.takeIf { OutboxKind.MAIN !in inWallet },
+                )
+                if (!queue(dao.card(cardId)!!)) throw RollBack()
+            }
+        } catch (_: RollBack) {
+            return@withContext false
+        }
+        SyncWorker.start(context)
+        true
+    }
+
+    /** Deletes an accepted card, but not what is in Wallet. Returns false if it is being sent or is gone already. */
+    suspend fun delete(cardId: Long, now: Long = System.currentTimeMillis()): Boolean {
+        var deleted = false
+        dao.inTransaction {
+            deleted = dao.card(cardId)?.status in CHANGEABLE
+            if (deleted) dao.deleteCard(cardId, now)
+        }
+        return deleted
+    }
+
     private suspend fun pending(cardId: Long) = dao.card(cardId)?.takeIf { it.status == CardStatus.PENDING }
 
-    private suspend fun queue(cardId: Long): Boolean {
-        val card = pending(cardId) ?: return false
-        val fee = dao.fee(cardId)
+    /** Makes a new copy of what is not in Wallet yet, in place of any old one. Returns false if there is nothing to send. */
+    private suspend fun queue(card: ReviewCard): Boolean {
+        val fee = dao.fee(card.id)
         val items = dao.walletItemsNow()
         if (missing(card, fee, currencyOf(items, card.accountId)).isNotEmpty()) return false
 
         val message = dao.message(card.smsId)
         val parsed = message?.let { parser.get().parse(it.sender, it.body) } as? ParsedSms
         val feeType = dao.feeTypesNow().find { it.id == fee?.feeTypeId }
-        for ((kind, payload) in recordsOf(card, fee, feeType, items, parsed)) {
-            dao.insert(OutboxItem(cardId = cardId, kind = kind, payload = payload.toString()))
+        val records = recordsOf(card, fee, feeType, items, parsed) - dao.kindsInWallet(card.id).toSet()
+        if (records.isEmpty()) return false
+        dao.deleteItemsToSend(card.id)
+        for ((kind, payload) in records) {
+            dao.insert(OutboxItem(cardId = card.id, kind = kind, payload = payload.toString()))
         }
         dao.update(card.copy(status = CardStatus.QUEUED))
 
