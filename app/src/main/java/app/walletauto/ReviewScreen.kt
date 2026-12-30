@@ -3,6 +3,7 @@ package app.walletauto
 import android.icu.text.DateFormat
 import android.icu.text.ListFormatter
 import android.text.BidiFormatter
+import android.text.TextDirectionHeuristics
 import android.text.format.DateFormat.is24HourFormat
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -60,8 +63,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
+import app.walletauto.data.CardField
 import app.walletauto.data.FeeType
 import app.walletauto.data.PendingCard
+import app.walletauto.data.ReviewCard
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
@@ -79,6 +84,7 @@ class ReviewViewModel @Inject constructor(
     dao: WalletDao,
     private val settings: Settings,
     private val enricher: CardEnricher,
+    private val acceptance: Acceptance,
 ) : ViewModel() {
     /** Newest first. Null until loaded. */
     val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -88,6 +94,10 @@ class ReviewViewModel @Inject constructor(
     val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun saveFee(cardId: Long, fee: FeeDraft) = viewModelScope.launch { enricher.edit(cardId, fee) { it } }
+
+    fun accept(cardId: Long) = viewModelScope.launch { acceptance.accept(cardId) }
+
+    fun reject(cardId: Long) = viewModelScope.launch { acceptance.reject(cardId) }
 
     var oldestFirst by mutableStateOf(settings.oldestFirst)
         private set
@@ -115,6 +125,7 @@ fun ReviewScreen(
     val list = rememberLazyListState()
     var openCard by rememberSaveable { mutableStateOf<Long?>(null) }
     var openFee by rememberSaveable { mutableStateOf<Long?>(null) }
+    var rejecting by rememberSaveable { mutableStateOf<Long?>(null) }
     var outlined by rememberSaveable { mutableStateOf<Long?>(null) }
     SideEffect {
         val index = if (cardToShow == null) -1 else cards.orEmpty().indexOfFirst { it.card.id == cardToShow }
@@ -123,6 +134,7 @@ fun ReviewScreen(
             outlined = cardToShow
             openCard = null
             openFee = null
+            rejecting = null
             onCardShown()
         } else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) {
             // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
@@ -177,6 +189,8 @@ fun ReviewScreen(
                         onEdit = { open("edit/${it.card.id}") },
                         onFee = { openFee = it.card.id },
                         onOpenMessage = { openCard = it.card.id },
+                        onReject = { rejecting = it.card.id },
+                        onAccept = { viewModel.accept(it.card.id) },
                     )
                 }
             }
@@ -186,11 +200,17 @@ fun ReviewScreen(
     cards?.find { it.card.id == openCard }?.let { MessageDialog(it.body) { openCard = null } }
     feeTypes?.let { types ->
         cards?.find { it.card.id == openFee }?.let { item ->
-            FeeDialog(item, types, {
+            FeeDialog(item, currencyOf(names, item.card.accountId) ?: item.card.currency, types, {
                 viewModel.saveFee(item.card.id, it)
                 openFee = null
             }) { openFee = null }
         }
+    }
+    cards?.find { it.card.id == rejecting }?.let { (card) ->
+        RejectDialog(card, {
+            viewModel.reject(card.id)
+            rejecting = null
+        }) { rejecting = null }
     }
 }
 
@@ -228,6 +248,8 @@ private fun CardItem(
     onEdit: () -> Unit,
     onFee: () -> Unit,
     onOpenMessage: () -> Unit,
+    onReject: () -> Unit,
+    onAccept: () -> Unit,
 ) {
     val card = item.card
     val notUnderstood = card.type == TransactionType.NOT_UNDERSTOOD
@@ -254,13 +276,16 @@ private fun CardItem(
                     )
                 }
             }
+            val accountCurrency = currencyOf(names, card.accountId)
             val fee = item.fee?.takeIf { it.enabled }
-            if (fee != null) FeeLine(fee, feeTypes?.find { it.id == fee.feeTypeId }?.name, card.currency)
+            if (fee != null) FeeLine(fee, feeTypes?.find { it.id == fee.feeTypeId }?.name, accountCurrency ?: card.currency)
             if (card.merchant != null) Text(type, style = MaterialTheme.typography.bodyMedium)
             if (notUnderstood) MessageText(item.body, maxLines = 4)
-            if (card.accountId == null) Text(stringResource(R.string.card_no_account), color = colors.error)
+            val missing = missing(card, item.fee, accountCurrency)
+            Missing(missing - CardField.FEE, card.currency, accountCurrency) // FeeLine says it for the fee
             Detail(R.string.card_account, namesOf(names, CacheKind.ACCOUNT, setOfNotNull(card.accountId)))
             Detail(R.string.card_category, namesOf(names, CacheKind.CATEGORY, setOfNotNull(card.categoryId)))
+            if (names != null && !hasCategory(card, names)) NoCategory()
             Detail(R.string.card_labels, namesOf(names, CacheKind.LABEL, card.labelIds))
             Detail(R.string.card_note, card.note.orEmpty())
 
@@ -280,11 +305,67 @@ private fun CardItem(
                 TextButton(onFee) { Text(stringResource(if (fee == null) R.string.fee_add else R.string.fee_edit)) }
                 TextButton(onEdit) { Text(stringResource(R.string.review_edit)) }
             }
+            FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
+                TextButton(onReject, colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {
+                    Text(stringResource(R.string.card_reject))
+                }
+                // The account's currency is not known until the names are loaded.
+                Button(onAccept, enabled = names != null && missing.isEmpty()) { Text(stringResource(R.string.card_accept)) }
+            }
         }
     }
 }
 
-/** Under the amount and drawn like it, because it becomes a second record. */
+/** What [missing] found, one line each. */
+@Composable
+internal fun Missing(fields: Collection<CardField>, currency: String?, accountCurrency: String?) {
+    for (field in fields) {
+        val text = when (field) {
+            CardField.AMOUNT ->
+                if (differ(currency, accountCurrency)) stringResource(R.string.card_other_currency, accountCurrency!!)
+                else stringResource(R.string.edit_amount_missing)
+            CardField.TYPE -> stringResource(R.string.edit_type_missing)
+            CardField.FEE -> stringResource(R.string.fee_missing)
+            else -> stringResource(R.string.card_no_account)
+        }
+        Text(text, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+/** CARD-2: a warning that blocks nothing. */
+@Composable
+internal fun NoCategory(modifier: Modifier = Modifier) =
+    Text(stringResource(R.string.card_no_category), modifier, color = MaterialTheme.colorScheme.tertiary)
+
+/** CARD-5 */
+@Composable
+private fun RejectDialog(card: ReviewCard, onReject: () -> Unit, onClose: () -> Unit) = AlertDialog(
+    onClose,
+    {
+        TextButton(onReject, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Text(stringResource(R.string.card_reject))
+        }
+    },
+    dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+    title = { Text(stringResource(R.string.reject_title)) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            Text(
+                card.merchant?.let(BidiFormatter.getInstance()::unicodeWrap) ?: stringResource(typeName(card.type)),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            card.amountMinor?.let {
+                Text(
+                    BidiFormatter.getInstance().unicodeWrap(displayAmount(it, card.currency), TextDirectionHeuristics.LTR),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Text(stringResource(R.string.reject_text))
+        }
+    },
+)
+
+/** Under the amount and drawn like it, because it becomes a second record. [currency] is the account's, like the record. */
 @Composable
 private fun FeeLine(fee: CardFee, name: String?, currency: String?) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

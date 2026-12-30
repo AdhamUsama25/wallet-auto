@@ -32,20 +32,36 @@ data class CardDraft(
     val occurredAt: Long? = null,
     val linkNumber: Boolean? = null,
     val fee: FeeDraft? = null,
+    /** What [amount] was typed in. Null if the screen showed none. */
+    val currency: String? = null,
 ) : Serializable {
     /** A field put back to what [card] holds counts as untouched again. */
-    fun withoutUnchanged(card: ReviewCard) = CardDraft(
-        amount.takeIf { it != unsignedAmount(card) },
-        type.takeIf { it != card.type },
-        merchant.takeIf { it != card.merchant.orEmpty() },
-        account.takeIf { it != card.accountId.orEmpty() },
-        category.takeIf { it != card.categoryId.orEmpty() },
-        labels.takeIf { it != card.labelIds },
-        note.takeIf { it != card.note.orEmpty() },
-        occurredAt.takeIf { it != card.occurredAt },
-        linkNumber.takeIf { it != card.linkNumber },
-        fee, // depends on more than the card: see [withFee]
-    )
+    fun withoutUnchanged(card: ReviewCard): CardDraft {
+        // The same number in another currency is another amount.
+        val typed = amount.takeIf {
+            if (differ(currency, card.currency)) !it.isNullOrBlank() else it != unsignedAmount(card)
+        }
+        return CardDraft(
+            typed,
+            type.takeIf { it != card.type },
+            merchant.takeIf { it != card.merchant.orEmpty() },
+            account.takeIf { it != card.accountId.orEmpty() },
+            category.takeIf { it != card.categoryId.orEmpty() },
+            labels.takeIf { it != card.labelIds },
+            note.takeIf { it != card.note.orEmpty() },
+            occurredAt.takeIf { it != card.occurredAt },
+            linkNumber.takeIf { it != card.linkNumber },
+            fee, // depends on more than the card: see [withFee]
+            currency.takeIf { typed != null },
+        )
+    }
+
+    /** For an account in [new], or an unknown currency. A number typed in another one says nothing about it. */
+    fun inCurrency(new: String?) = when {
+        amount == null || new == null || new == currency -> this
+        currency == null -> copy(currency = new)
+        else -> copy(amount = null, currency = null)
+    }
 
     /** What a fee depends on, as edited so far. An amount that is not a number yet leaves the old one. */
     fun feeBasis(card: ReviewCard) =
@@ -84,6 +100,14 @@ data class CardDraft(
         }
     }
 
+    /** What would still stop accepting [card] with this saved. A value that is there but wrong is one of the [problems]. */
+    fun stillMissing(card: ReviewCard, newFee: CardFee?, accountCurrency: String?): Set<CardField> {
+        val typed = amount?.isNotBlank()
+        if (typed == true && (type ?: card.type) == TransactionType.NOT_UNDERSTOOD) return setOf(CardField.TYPE)
+        val edited = applyTo(card)
+        return missing(if (typed == false) edited.copy(amountMinor = null) else edited, newFee, accountCurrency)
+    }
+
     /** The edited card without its [fee], for a draft without [problems]. Marks only the fields that end up different. */
     fun applyTo(card: ReviewCard): ReviewCard {
         val newType = type ?: card.type
@@ -94,6 +118,7 @@ data class CardDraft(
             amountMinor =
                 if (newSize == null || (newSize == oldSize && newType == card.type)) card.amountMinor
                 else SmsParser.signOf(newType) * newSize,
+            currency = if (newSize != null && amount != null) currency ?: card.currency else card.currency,
             merchant = changed(merchant, card.merchant),
             accountId = changed(account, card.accountId),
             categoryId = changed(category, card.categoryId),
@@ -104,7 +129,7 @@ data class CardDraft(
         )
         val fields = buildSet {
             // A new type may turn the sign, but that is not an edit of the amount.
-            if (newSize != oldSize) add(CardField.AMOUNT)
+            if (newSize != oldSize || differ(edited.currency, card.currency)) add(CardField.AMOUNT)
             if (edited.type != card.type) add(CardField.TYPE)
             if (edited.merchant != card.merchant) add(CardField.MERCHANT)
             if (edited.accountId != card.accountId) add(CardField.ACCOUNT)

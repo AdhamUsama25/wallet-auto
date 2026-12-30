@@ -9,6 +9,8 @@ import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
+import app.walletauto.data.FeeMethod
+import app.walletauto.data.FeeType
 import app.walletauto.data.MappingKind
 import app.walletauto.data.Rule
 import app.walletauto.data.RuleOperator
@@ -17,13 +19,17 @@ import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import app.walletauto.data.WalletDatabase
+import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -41,6 +47,7 @@ class CardEnricherTest {
     private lateinit var db: WalletDatabase
     private lateinit var enricher: CardEnricher
     private lateinit var messages: MessageIngest
+    private lateinit var acceptance: Acceptance
     private var sent = SENT
 
     @Before
@@ -50,6 +57,7 @@ class CardEnricherTest {
         enricher = CardEnricher(db.dao())
         val parser = SmsParser.open(context)
         messages = MessageIngest(db.dao(), enricher) { parser }
+        acceptance = Acceptance(db.dao(), enricher) { parser }
         runBlocking { db.dao().insert(Sender("CIB", defaultAccountId = "default")) }
     }
 
@@ -386,6 +394,152 @@ class CardEnricherTest {
         assertEquals(CardFee(id, 1, enabled = true, amountMinor = 300), fee(id))
         assertEquals(listOf(fee(id)), runBlocking { db.dao().pendingCards().first() }.map { it.fee })
     }
+
+    /** The SRS example, and T5. */
+    @Test
+    fun acceptingATransferQueuesItAndItsFeeAsAFixedCopy() {
+        change { insert(FeeType(name = "Late", method = FeeMethod.FIXED, fixedMinor = 1, order = 9)) }
+        val id = transfer("1111")
+        edit(id, CardDraft(account = "a1", category = "c1", note = "InstaPay transfer"))
+        val without = transfer("1111")
+        edit(without, CardDraft(fee = FeeDraft(on = false)))
+        assertEquals(true, accept(id))
+        assertEquals(true, accept(without))
+        assertEquals(CardStatus.QUEUED, card(id).status)
+
+        val queued = payloads(id)
+        assertEquals(setOf("MAIN", "FEE"), queued.keys)
+        assertEquals(setOf("MAIN"), payloads(without).keys)
+        val main = queued.getValue("MAIN")
+        assertEquals("InstaPay transfer · ref a1b2c3d4", main.getString("note"))
+        assertEquals("c1", main.getString("categoryId"))
+        assertEquals("2026-12-28T12:05:00Z".length, main.getString("recordDate").length)
+        assertEquals(-1250.0, main.getJSONObject("amount").getDouble("value"), 0.0)
+        assertEquals(-1.25, queued.getValue("FEE").getJSONObject("amount").getDouble("value"), 0.0)
+        assertEquals("InstaPay fee · ref a1b2c3d4", queued.getValue("FEE").getString("note"))
+
+        val texts = queued.mapValues { it.value.toString() }
+        val fees = fee(id)
+        change { update(feeTypesNow().first { it.name == "InstaPay" }.copy(name = "New", rate = BigDecimal.TEN)) }
+        link("1111", "other")
+        rule("transfer", category = "c9", note = "new")
+        assertEquals(texts, payloads(id).mapValues { it.value.toString() })
+        assertEquals(fees, fee(id))
+    }
+
+    /** T22 */
+    @Test
+    fun aWithdrawalWithAnotherFeeQueuesTwoItems() {
+        val id = atm("1111")
+        assertEquals(true, runBlocking { acceptance.saveAndAccept(id, FeeDraft(true, 2, "5.00")) { it } })
+        val fee = payloads(id).getValue("FEE")
+        assertEquals(-5.0, fee.getJSONObject("amount").getDouble("value"), 0.0)
+        assertEquals("Other fee" to "Other fee · SAMPLE ATM CAIRO", fee.getString("counterParty") to fee.getString("note"))
+    }
+
+    @Test
+    fun tenTapsAtOnceMakeOneCopy() {
+        val id = transfer("1111")
+        val results = runBlocking {
+            (1..10).map { async(Dispatchers.Default) { if (it % 2 == 0) acceptance.accept(id) else acceptance.saveAndAccept(id, null) { it } } }.awaitAll()
+        }
+        assertEquals(1, results.count { it })
+        assertEquals(setOf("MAIN", "FEE"), payloads(id).keys)
+    }
+
+    /** NFR-7: what was accepted is in the file, not only in memory. */
+    @Test
+    fun anAcceptedCardIsThereAfterReopening() {
+        val id = transfer("1111")
+        accept(id)
+        val before = payloads(id).mapValues { it.value.toString() }
+        db.close()
+        db = WalletDatabase.open(context, NAME)
+        assertEquals(CardStatus.QUEUED, card(id).status)
+        assertEquals(before, payloads(id).mapValues { it.value.toString() })
+    }
+
+    /** T7 and T29 */
+    @Test
+    fun acceptanceNeedsAnAccountAndThenTheLinkAppliesToTheNextCard() {
+        change { setDefaultAccount("CIB", null) }
+        val first = atm("1111")
+        val waiting = atm("1111")
+        assertEquals(false, accept(first))
+        assertEquals(CardStatus.PENDING to emptySet<String>(), card(first).status to payloads(first).keys)
+
+        assertEquals(true, runBlocking {
+            acceptance.saveAndAccept(first, null, CardDraft(account = "a1", linkNumber = true)::applyTo)
+        })
+        val link = runBlocking { db.dao().linksOf("1111") }.single()
+        assertEquals(listOf("CIB", "a1", MappingKind.DEBIT_CARD), listOf(link.sender, link.accountId, link.kind))
+        assertEquals(CardStatus.QUEUED, card(first).status)
+        assertEquals("a1", account(waiting))
+        assertEquals("a1", account(atm("1111")))
+    }
+
+    @Test
+    fun aNumberLinkedMeanwhileKeepsItsLink() {
+        val id = atm("1111")
+        edit(id, CardDraft(account = "a1", linkNumber = true))
+        val link = link("1111", "other", sender = "CIB")
+        assertEquals(true, accept(id))
+        assertEquals(listOf(link), runBlocking { db.dao().linksOf("1111") })
+        assertEquals("a1", payloads(id).getValue("MAIN").getString("accountId"))
+    }
+
+    @Test
+    fun anIncompleteCardKeepsTheEditButIsNotAccepted() {
+        val id = atm("1111")
+        val saved = runBlocking { acceptance.saveAndAccept(id, null, CardDraft(account = "", note = "kept")::applyTo) }
+        assertEquals(true, saved)
+        assertEquals("kept" to CardStatus.PENDING, card(id).let { it.note to it.status })
+        assertEquals(emptySet<String>(), payloads(id).keys)
+    }
+
+    /** T14 */
+    @Test
+    fun anotherCurrencyIsAcceptedOnlyWithAnAmountInTheAccounts() {
+        runBlocking {
+            db.dao().replaceWalletCache(listOf(WalletCacheItem(CacheKind.ACCOUNT, "default", "Everyday", "EGP")))
+        }
+        val id = ingest("Your credit card ending with #1111 was charged for USD 20.00 at SHOP on 28/12/26 at 14:05")
+        assertEquals("USD", card(id).currency)
+        assertEquals(false, accept(id))
+        edit(id, CardDraft(amount = "1000", currency = "EGP"))
+        assertEquals(true, accept(id))
+        val main = payloads(id).getValue("MAIN")
+        assertEquals(-1000.0, main.getJSONObject("amount").getDouble("value"), 0.0)
+        assertEquals("20.00 USD", main.getString("note"))
+    }
+
+    /** T12, and an accepted card is past rejecting. */
+    @Test
+    fun rejectingDeletesACardThatIsStillWaiting() {
+        val rejected = transfer("1111")
+        val accepted = atm("1111")
+        accept(accepted)
+        runBlocking {
+            for (id in listOf(rejected, accepted)) acceptance.reject(id)
+            assertNull(db.dao().card(rejected))
+            assertNull(db.dao().fee(rejected))
+        }
+        fun count(table: String) = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        assertEquals("only the accepted one's text is left", 1, count("sms_message"))
+        assertEquals("the fingerprint and the reference", 2, count("processed_fingerprint"))
+        assertEquals(CardStatus.QUEUED, card(accepted).status)
+        assertEquals(setOf("MAIN"), payloads(accepted).keys)
+    }
+
+    private fun accept(id: Long) = runBlocking { acceptance.accept(id) }
+
+    private fun payloads(id: Long): Map<String, JSONObject> =
+        db.openHelper.readableDatabase.query("SELECT kind, payload FROM outbox_item WHERE cardId = $id").use {
+            buildMap { while (it.moveToNext()) put(it.getString(0), JSONObject(it.getString(1))) }
+        }
 
     private fun edit(id: Long, draft: CardDraft) =
         assertEquals(true, runBlocking { enricher.edit(id, draft.fee, draft::applyTo) })

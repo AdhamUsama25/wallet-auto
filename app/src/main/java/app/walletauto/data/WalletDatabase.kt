@@ -95,6 +95,9 @@ interface WalletDao {
     @Query("SELECT * FROM review_card WHERE id = :id")
     suspend fun card(id: Long): ReviewCard?
 
+    @Query("SELECT * FROM sms_message WHERE id = :id")
+    suspend fun message(id: Long): SmsMessage?
+
     @Query(
         "SELECT review_card.*, body, sentAt, receivedAt, cardId AS fee_cardId, feeTypeId AS fee_feeTypeId, " +
             "enabled AS fee_enabled, card_fee.amountMinor AS fee_amountMinor, isManual AS fee_isManual " +

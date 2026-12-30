@@ -90,6 +90,12 @@
     <string name="card_unknown_name">Unknown name</string>
     <string name="card_no_account">Incomplete: choose an account</string>
     <string name="card_time_changed">Time changed by hand</string>
+    <string name="card_other_currency">Enter the amount in %s, the currency of the account.</string>
+    <string name="card_no_category">No category. Wallet will record this as unknown.</string>
+    <string name="card_accept">Accept</string>
+    <string name="card_reject">Reject</string>
+    <string name="reject_title">Reject this card?</string>
+    <string name="reject_text">The card and its message text will be deleted from the app now, and cannot be restored. Nothing goes to Wallet.</string>
 
     <string name="edit_title">Edit card</string>
     <string name="edit_amount">Amount</string>
@@ -108,6 +114,8 @@
     <string name="edit_change_time">Change the time</string>
     <string name="edit_use_message_time">Use the message time</string>
     <string name="edit_save">Save</string>
+    <string name="edit_save_accept">Save and accept</string>
+    <string name="edit_original_amount">The amount in the message is %1$s. Enter it in %2$s.</string>
     <string name="edit_amount_missing">Enter the amount.</string>
     <string name="edit_amount_wrong">Enter a number such as 1250.50, without a minus sign.</string>
     <string name="edit_amount_zero">The amount cannot be zero.</string>

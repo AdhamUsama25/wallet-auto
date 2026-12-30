@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -26,6 +29,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
+import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
@@ -256,11 +260,80 @@ class ReviewScreenTest {
         assertEquals(five, fee(id))
     }
 
+    /** T7, and ten quick taps. */
+    @Test
+    fun acceptIsOffWithoutAnAccountAndTakesTheCardOnce() {
+        val id = add("SHOP")
+        show()
+        waitFor("SHOP")
+        node(text(R.string.card_accept)).assertIsNotEnabled()
+        node(text(R.string.card_no_account)).assertIsDisplayed()
+        node(text(R.string.card_no_category)).assertIsDisplayed()
+        runBlocking { CardEnricher(db.dao()).edit(id) { it.copy(accountId = "a1", editedFields = setOf(CardField.ACCOUNT)) } }
+        rule.waitUntilExactlyOneExists(hasText(text(R.string.card_accept)) and isEnabled(), 5_000)
+        val tap = node(text(R.string.card_accept)).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnUiThread { repeat(10) { tap() } }
+        waitFor(R.string.review_empty)
+        rule.waitForIdle()
+        assertEquals(CardStatus.QUEUED, runBlocking { db.dao().card(id) }!!.status)
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM outbox_item").use {
+            it.moveToFirst()
+            assertEquals(1, it.getInt(0))
+        }
+    }
+
+    /** MAP-6: the fee is recorded on the account, so it never shows in the currency of the message. */
+    @Test
+    fun aFeeShowsInTheAccountsCurrencyBeforeTheAmountDoes() {
+        val id = add("SHOP")
+        runBlocking {
+            db.dao().replaceWalletCache(listOf(WalletCacheItem(CacheKind.ACCOUNT, "a1", "Everyday", "EGP")))
+            CardEnricher(db.dao()).edit(id, FeeDraft(on = true, typeId = 2, value = "5")) {
+                it.copy(currency = "USD", accountId = "a1", editedFields = setOf(CardField.ACCOUNT))
+            }
+        }
+        show()
+        waitFor("-5.00 EGP")
+        node("-1,250.00 USD").assertIsDisplayed()
+        node(context.getString(R.string.card_other_currency, "EGP")).assertIsDisplayed()
+        node(text(R.string.card_accept)).assertIsNotEnabled()
+        node(text(R.string.fee_edit)).performClick()
+        waitFor(R.string.fee_title)
+        value().assert(hasText("EGP"))
+    }
+
+    /** T12 and T24 */
+    @Test
+    fun rejectAsksFirstAndCancelChangesNothing() {
+        val id = add("SHOP")
+        show()
+        waitFor("SHOP")
+        val before = runBlocking { db.dao().card(id) }
+        fun inDialog(id: Int) = rule.onNode(hasText(text(id)) and hasAnyAncestor(isDialog()))
+        node(text(R.string.card_reject)).performClick()
+        for (shown in listOf("SHOP", "-1,250.00 EGP")) {
+            rule.onNode(hasText(shown, substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        }
+        inDialog(R.string.cancel).performClick()
+        rule.onNode(isDialog()).assertDoesNotExist()
+        assertEquals(before, runBlocking { db.dao().card(id) })
+
+        node(text(R.string.card_reject)).performClick()
+        inDialog(R.string.card_reject).performClick()
+        waitFor(R.string.review_empty)
+        assertNull(runBlocking { db.dao().message(before!!.smsId) })
+        assertTrue(runBlocking { db.dao().isKnown(listOf("SHOP $SENT")) })
+    }
+
     private fun value() = rule.onNode(hasText(text(R.string.fee_value)) and hasSetTextAction())
     private fun fee(id: Long) = runBlocking { db.dao().fee(id) }
 
     private fun show() =
-        rule.runOnIdle { viewModel = ReviewViewModel(db.dao(), Settings(context), CardEnricher(db.dao())) }
+        rule.runOnIdle {
+            val enricher = CardEnricher(db.dao())
+            val acceptance = Acceptance(db.dao(), enricher) { SmsParser.open(context) }
+            viewModel = ReviewViewModel(db.dao(), Settings(context), enricher, acceptance)
+        }
 
     /** Without a merchant the card is "not understood". */
     private fun add(

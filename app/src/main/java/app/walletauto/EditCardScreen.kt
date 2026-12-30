@@ -1,10 +1,11 @@
 package app.walletauto
 
+import android.text.BidiFormatter
+import android.text.TextDirectionHeuristics
 import android.text.format.DateFormat.is24HourFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,6 +75,7 @@ class EditCardViewModel @Inject constructor(
     savedState: SavedStateHandle,
     dao: WalletDao,
     private val enricher: CardEnricher,
+    private val acceptance: Acceptance,
 ) : ViewModel() {
     private val cardId: Long = checkNotNull(savedState["cardId"])
 
@@ -86,8 +89,18 @@ class EditCardViewModel @Inject constructor(
     var saved by mutableStateOf(false)
         private set
 
+    /** From the tap on, so that an accepted card does not show as gone just before the screen closes. */
+    var saving by mutableStateOf(false)
+        private set
+
     /** If the card is gone, [card] says so and nothing is saved. */
-    fun save(draft: CardDraft) = viewModelScope.launch { saved = enricher.edit(cardId, draft.fee, draft::applyTo) }
+    fun save(draft: CardDraft, accept: Boolean = false) = viewModelScope.launch {
+        saving = true
+        val done = if (accept) acceptance.saveAndAccept(cardId, draft.fee, draft::applyTo)
+        else enricher.edit(cardId, draft.fee, draft::applyTo)
+        // A second tap finds the card already accepted, which does not undo the first.
+        if (done) saved = true else saving = false
+    }
 }
 
 private enum class Dialog { MESSAGE, ACCOUNT, CATEGORY, LABELS, DATE, TIME }
@@ -116,6 +129,7 @@ fun EditCardScreen(
     val links by viewModel.links.collectAsStateWithLifecycle()
     val item = found.firstOrNull()
     if (item == null) {
+        if (viewModel.saving || viewModel.saved) return
         Column(modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
             Text(stringResource(R.string.edit_gone))
             Button(onClose) { Text(stringResource(R.string.close)) }
@@ -125,6 +139,11 @@ fun EditCardScreen(
     val card = item.card
     val type = draft.type ?: card.type
     val occurredAt = draft.occurredAt ?: card.occurredAt
+    val account = draft.account ?: card.accountId.orEmpty()
+    val accountCurrency = currencyOf(names, account)
+    val currency = accountCurrency ?: card.currency
+    /** MAP-6: the saved amount is no use to this account, so the field starts empty. */
+    val otherCurrency = draft.amount == null && card.amountMinor != null && differ(card.currency, accountCurrency)
     val feeBasis = draft.feeBasis(card)
     val untouchedFee = feeOf(feeBasis, feeTypes, item.fee)
     val feeDraft = draft.fee ?: untouchedFee.toDraft()
@@ -135,6 +154,9 @@ fun EditCardScreen(
     fun change(new: CardDraft) {
         draft = new.withoutUnchanged(card)
     }
+
+    fun pickAccount(id: String, link: Boolean? = draft.linkNumber) =
+        change(draft.copy(account = id, linkNumber = link).inCurrency(currencyOf(names, id) ?: card.currency))
 
     fun Modifier.field(field: CardField) =
         if (problems.keys.firstOrNull() == field) bringIntoViewRequester(firstProblem) else this
@@ -158,14 +180,32 @@ fun EditCardScreen(
                 Text(stringResource(R.string.review_open_message))
             }
             OutlinedTextField(
-                draft.amount ?: unsignedAmount(card),
-                { change(draft.copy(amount = it)) },
+                draft.amount ?: if (otherCurrency) "" else unsignedAmount(card),
+                { change(draft.copy(amount = it, currency = currency)) },
                 wide.field(CardField.AMOUNT),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                 label = { Text(stringResource(R.string.edit_amount)) },
-                suffix = card.currency?.let { { Text(it, Modifier.padding(horizontal = 8.dp)) } },
-                supportingText = problem(CardField.AMOUNT) ?: if (type == TransactionType.NOT_UNDERSTOOD) null else {
-                    { Text(stringResource(if (SmsParser.signOf(type) < 0) R.string.edit_money_out else R.string.edit_money_in)) }
+                suffix = (if (draft.amount == null) currency else draft.currency)?.let {
+                    { Text(it, Modifier.padding(horizontal = 8.dp)) }
+                },
+                supportingText = problem(CardField.AMOUNT) ?: when {
+                    otherCurrency -> {
+                        {
+                            val original = "${unsignedAmount(card)} ${card.currency}"
+                            Text(
+                                stringResource(
+                                    R.string.edit_original_amount,
+                                    BidiFormatter.getInstance().unicodeWrap(original, TextDirectionHeuristics.LTR),
+                                    currency!!,
+                                ),
+                            )
+                        }
+                    }
+                    type == TransactionType.NOT_UNDERSTOOD -> null
+                    else -> {
+                        val direction = if (SmsParser.signOf(type) < 0) R.string.edit_money_out else R.string.edit_money_in
+                        { Text(stringResource(direction)) }
+                    }
                 },
                 isError = CardField.AMOUNT in problems,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -196,7 +236,7 @@ fun EditCardScreen(
                 }
             }
             FeeFields(
-                feeDraft, fee, type, card.currency, feeTypes, problems[CardField.FEE],
+                feeDraft, fee, type, currency, feeTypes, problems[CardField.FEE],
                 { change(draft.withFee(it, untouchedFee.toDraft())) }, Modifier.field(CardField.FEE),
             )
             OutlinedTextField(
@@ -220,10 +260,9 @@ fun EditCardScreen(
                 singleLine = true,
             )
 
-            val account = draft.account ?: card.accountId.orEmpty()
             val category = draft.category ?: card.categoryId.orEmpty()
             PickRow(R.string.card_account, CacheKind.ACCOUNT, idSet(account), Dialog.ACCOUNT) {
-                change(draft.copy(account = "", linkNumber = false))
+                pickAccount("", link = false)
             }
             val digits = card.last4
             if (digits != null && draft.accountPicked(card) && links?.none { it.digits == digits } == true) {
@@ -238,6 +277,7 @@ fun EditCardScreen(
             PickRow(R.string.card_category, CacheKind.CATEGORY, idSet(category), Dialog.CATEGORY) {
                 change(draft.copy(category = ""))
             }
+            names?.let { if (!hasCategory(card.copy(categoryId = category.ifEmpty { null }), it)) NoCategory(wide) }
             PickRow(R.string.card_labels, CacheKind.LABEL, draft.labels ?: card.labelIds, Dialog.LABELS) {
                 change(draft.copy(labels = emptySet()))
             }
@@ -279,14 +319,23 @@ fun EditCardScreen(
                 }
             }
         }
-        Row(
+        val incomplete = draft.stillMissing(card, fee, accountCurrency)
+        fun save(accept: Boolean) {
+            if (problemsNow().isEmpty()) viewModel.save(draft, accept) else refused++
+        }
+        // One line at most, to leave room for the fields, and not one that a field already shows.
+        Column(Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
+            Missing((incomplete - problems.keys).take(1), draft.currency ?: card.currency, accountCurrency)
+        }
+        FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             TextButton(onClose) { Text(stringResource(R.string.cancel)) }
-            Button({
-                if (problemsNow().isEmpty()) viewModel.save(draft) else refused++
-            }) { Text(stringResource(R.string.edit_save)) }
+            OutlinedButton({ save(accept = false) }) { Text(stringResource(R.string.edit_save)) }
+            Button({ save(accept = true) }, enabled = names != null && incomplete.isEmpty()) {
+                Text(stringResource(R.string.edit_save_accept))
+            }
         }
     }
 
@@ -295,7 +344,7 @@ fun EditCardScreen(
         null -> {}
         Dialog.MESSAGE -> MessageDialog(item.body, close)
         Dialog.ACCOUNT -> SinglePicker(CacheKind.ACCOUNT, draft.account ?: card.accountId, {
-            change(draft.copy(account = it))
+            pickAccount(it)
             close()
         }, close, pickers)
         Dialog.CATEGORY -> SinglePicker(CacheKind.CATEGORY, draft.category ?: card.categoryId, {

@@ -148,7 +148,7 @@ internal fun inboxOf(context: Context, senders: List<String>): Cursor? = context
     "${Sms.DATE} DESC",
 )
 
-private fun kindOf(type: TransactionType): MappingKind = when (type) {
+internal fun kindOf(type: TransactionType): MappingKind = when (type) {
     TransactionType.CC_PURCHASE, TransactionType.CC_REFUND -> MappingKind.CREDIT_CARD
     TransactionType.DEBIT_PURCHASE, TransactionType.DEBIT_REFUND, TransactionType.ATM -> MappingKind.DEBIT_CARD
     TransactionType.IPN_OUT, TransactionType.IPN_IN, TransactionType.NOT_UNDERSTOOD -> MappingKind.ACCOUNT_NUMBER

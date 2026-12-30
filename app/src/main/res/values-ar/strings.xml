@@ -90,6 +90,12 @@
     <string name="card_unknown_name">اسم غير معروف</string>
     <string name="card_no_account">غير مكتملة: اختر حسابًا</string>
     <string name="card_time_changed">تم تغيير الوقت يدويًا</string>
+    <string name="card_other_currency">أدخل المبلغ بعملة الحساب: %s.</string>
+    <string name="card_no_category">بدون تصنيف. ستسجلها Wallet بتصنيف غير معروف.</string>
+    <string name="card_accept">قبول</string>
+    <string name="card_reject">رفض</string>
+    <string name="reject_title">هل تريد رفض هذه البطاقة؟</string>
+    <string name="reject_text">ستُحذف البطاقة ونص رسالتها من التطبيق الآن، ولا يمكن استعادتهما. لن يُرسل شيء إلى Wallet.</string>
 
     <string name="edit_title">تعديل البطاقة</string>
     <string name="edit_amount">المبلغ</string>
@@ -108,6 +114,8 @@
     <string name="edit_change_time">تغيير الوقت</string>
     <string name="edit_use_message_time">استخدام وقت الرسالة</string>
     <string name="edit_save">حفظ</string>
+    <string name="edit_save_accept">حفظ وقبول</string>
+    <string name="edit_original_amount">المبلغ في الرسالة هو %1$s. أدخله بعملة %2$s.</string>
     <string name="edit_amount_missing">أدخل المبلغ.</string>
     <string name="edit_amount_wrong">أدخل رقمًا مثل 1250.50 بدون علامة السالب.</string>
     <string name="edit_amount_zero">لا يمكن أن يكون المبلغ صفرًا.</string>

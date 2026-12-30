@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -381,6 +384,45 @@ class EditCardScreenTest {
         assertNull(runBlocking { db.dao().card(queued) }?.note)
     }
 
+    /** T7. The button says why it is off. */
+    @Test
+    fun saveAndAcceptNeedsAnAccountAndAnAmount() {
+        show()
+        val button = node(R.string.edit_save_accept)
+        button.assertIsNotEnabled()
+        node(R.string.card_no_account).assertIsDisplayed()
+        node(R.string.card_no_category).performScrollTo().assertIsDisplayed()
+        choose(R.string.card_account, "Everyday")
+        button.assertIsEnabled()
+        type(R.string.edit_amount, "")
+        button.assertIsNotEnabled()
+        node(R.string.edit_amount_missing).assertIsDisplayed()
+        type(R.string.edit_amount, "1.234")
+        button.assertIsEnabled().performClick() // there but wrong, so the tap points at it
+        node(R.string.edit_amount_wrong).assertIsDisplayed()
+        type(R.string.edit_amount, "80")
+        button.performClick()
+        rule.waitUntil(5_000) { closed }
+        assertEquals(-8_000L to CardStatus.QUEUED, card()!!.let { it.amountMinor to it.status })
+    }
+
+    /** T14 */
+    @Test
+    fun anotherCurrencyAsksForTheAmountInTheAccounts() {
+        show { it.copy(currency = "USD", amountMinor = -2_000) }
+        type(R.string.edit_amount, "25")
+        choose(R.string.card_account, "Everyday")
+        // The 25 was in dollars, so it is not kept as pounds.
+        field(R.string.edit_amount).performScrollTo().assert(hasText("EGP")).assert(hasText("20.00 USD", substring = true))
+        node(R.string.edit_save_accept).assertIsNotEnabled()
+        rule.onNodeWithText(context.getString(R.string.card_other_currency, "EGP")).assertIsDisplayed()
+        type(R.string.edit_amount, "20")
+        node(R.string.edit_save_accept).assertIsEnabled()
+        save()
+        assertEquals(listOf(-2_000L, "EGP"), card()!!.let { listOf(it.amountMinor, it.currency) })
+        assertEquals(true, CardField.AMOUNT in card()!!.editedFields)
+    }
+
     private fun fee() = runBlocking { db.dao().fee(cardId) }
     private fun card() = runBlocking { db.dao().card(cardId) }
 
@@ -416,7 +458,9 @@ class EditCardScreenTest {
 
     private fun reopen() {
         rule.runOnUiThread {
-            viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao(), CardEnricher(db.dao()))
+            val enricher = CardEnricher(db.dao())
+            val acceptance = Acceptance(db.dao(), enricher) { SmsParser.open(context) }
+            viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao(), enricher, acceptance)
             closed = false
         }
         rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_save)), 5_000)

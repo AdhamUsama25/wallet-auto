@@ -65,9 +65,14 @@ internal fun describe(template: String, card: ReviewCard): String? {
         }
         if (value.isNullOrEmpty()) "" else space + value
     }.trim()
-    if (text.length <= MOST_CHARACTERS) return text.ifEmpty { null }
-    // Never half of an emoji, which takes two characters.
-    return text.take(if (text[MOST_CHARACTERS - 1].isHighSurrogate()) MOST_CHARACTERS - 1 else MOST_CHARACTERS).trimEnd()
+    return cut(text, MOST_CHARACTERS).ifEmpty { null }
+}
+
+/** The first [most] characters of [text], but never half of an emoji, which takes two. */
+internal fun cut(text: String, most: Int): String = when {
+    text.length <= most -> text
+    most > 0 && text[most - 1].isHighSurrogate() -> text.take(most - 1).trimEnd()
+    else -> text.take(most).trimEnd()
 }
 
 /** RULE-7: without the category and labels that Wallet no longer has. */

@@ -102,9 +102,11 @@ internal fun FeeFields(
     )
 }
 
-/** Opened from the card. A card without a fee starts with it turned on. */
+/** Opened from the card. A card without a fee starts with it turned on. [currency] is what the fee is recorded in. */
 @Composable
-internal fun FeeDialog(item: PendingCard, types: List<FeeType>, onSave: (FeeDraft) -> Unit, onClose: () -> Unit) {
+internal fun FeeDialog(
+    item: PendingCard, currency: String?, types: List<FeeType>, onSave: (FeeDraft) -> Unit, onClose: () -> Unit,
+) {
     val card = item.card
     var edited by rememberSaveable { mutableStateOf<FeeDraft?>(null) }
     var refused by rememberSaveable { mutableStateOf(false) }
@@ -118,7 +120,7 @@ internal fun FeeDialog(item: PendingCard, types: List<FeeType>, onSave: (FeeDraf
         title = { Text(stringResource(R.string.fee_title)) },
         text = {
             FeeFields(
-                draft, fee, card.type, card.currency, types, problem.takeIf { refused }, { edited = it },
+                draft, fee, card.type, currency, types, problem.takeIf { refused }, { edited = it },
                 Modifier.verticalScroll(rememberScrollState()),
             )
         },
