@@ -214,7 +214,8 @@ class FeeTypesScreenTest {
 
     private fun show() {
         val dao = db.dao()
-        val pickers = PickerViewModel(dao, WalletLists(walletApi(), TokenStore(context, "test_token"), dao)) // never refreshed
+        val lists = WalletLists(walletApi(), TokenStore(context, "test_token"), dao, testSendState(context))
+        val pickers = PickerViewModel(dao, lists) // never refreshed
         val viewModel = FeeTypesViewModel(dao, CardEnricher(dao))
         restoration.setContent { FeeTypesScreen(viewModel = viewModel, pickers = pickers) }
         rule.waitUntilExactlyOneExists(hasText(text(R.string.fee_type_add)), 5_000)

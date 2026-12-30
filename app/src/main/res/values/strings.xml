@@ -28,6 +28,15 @@
     <string name="notification_new_card">A new card to review</string>
     <string name="notification_incomplete">This message needs completing</string>
 
+    <string name="paused_title">Sending to Wallet is paused</string>
+    <string name="paused_wrong_token">Wallet no longer accepts your token. Enter a new one. Your accepted cards are kept, and will be sent then.</string>
+    <string name="paused_no_access">Wallet refused access. Your Premium subscription is inactive, API access is turned off, or this is not a Wallet API token. Fix that, then test the connection. Your accepted cards are kept, and will be sent then.</string>
+    <string name="paused_limit">Your Wallet account has reached 60,000 records, and after that Wallet takes no more from other apps. Make room in Wallet or use another account, then test the connection. Your accepted cards are kept.</string>
+    <string name="paused_open_token">Open Wallet token</string>
+    <string name="error_refused">Wallet did not accept this record. Edit it, then send it again.</string>
+    <string name="error_unclear">Wallet had an error, so this may or may not be recorded. The app looks for it in Wallet before sending it again.</string>
+    <string name="error_similar">A similar record is already in Wallet, with the same account, time and amount but another name or description. Check it in Wallet before you send this one.</string>
+
     <string name="permissions_title">Permissions</string>
     <string name="permission_granted">Allowed</string>
     <string name="permission_not_granted">Not allowed</string>

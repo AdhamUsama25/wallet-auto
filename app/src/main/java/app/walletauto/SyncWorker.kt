@@ -18,6 +18,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -32,12 +33,29 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 import retrofit2.HttpException
+import retrofit2.Response
 
 /** Shared by every [RecordSender], because a replaced worker may still be finishing a card when the next one starts. */
 private val oneRunAtATime = Mutex()
 
-/** [OutboxItem.lastError] when a record in Wallet may or may not be this one, so only the user can tell. */
-const val SIMILAR_RECORD = "similar_record_in_wallet"
+/** Why an item is not in Wallet, for [OutboxItem.lastError]: [code], then a space and Wallet's own words if it gave any. */
+enum class SendError(val code: String, val message: Int) {
+    /** Sending the same again is of no use. */
+    REFUSED("refused", R.string.error_refused),
+    /** Wallet failed, and may have recorded it. Search before sending it again. */
+    UNCLEAR("unclear", R.string.error_unclear),
+    /** A record in Wallet may or may not be this one, so only the user can tell. */
+    SIMILAR_RECORD("similar_record_in_wallet", R.string.error_similar);
+
+    fun with(detail: String?) = if (detail == null) code else "$code ${cut(detail, MOST_CHARACTERS)}"
+}
+
+/** The error in [lastError] and Wallet's own words. Those are for the screen only, never for a log. */
+fun sendError(lastError: String): Pair<SendError, String?> {
+    val error = SendError.entries.find { it.code == lastError.substringBefore(' ') }
+        ?: return SendError.REFUSED to lastError // saved before there were codes
+    return error to lastError.substringAfter(' ', "").ifEmpty { null }
+}
 
 /**
  * Sends accepted cards to Wallet. A card is SENDING from before its request leaves the phone until the answer is saved.
@@ -48,9 +66,11 @@ class RecordSender(
     private val api: WalletApi,
     private val tokens: TokenStore,
     private val dao: WalletDao,
+    private val state: SendState,
     private val wait: suspend (Duration) -> Unit,
 ) {
-    @Inject constructor(api: WalletApi, tokens: TokenStore, dao: WalletDao) : this(api, tokens, dao, { delay(it) })
+    @Inject constructor(api: WalletApi, tokens: TokenStore, dao: WalletDao, state: SendState) :
+        this(api, tokens, dao, state, { delay(it) })
 
     /**
      * Records of cards that were finished and deleted in this run, so that another card with the same account, second,
@@ -78,6 +98,7 @@ class RecordSender(
         var last = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
+            blocked()?.let { return it != Next.STOP }
             // Stopping the worker halfway through a card would throw away an answer that is on its way.
             val (card, sent) = withContext(NonCancellable) {
                 dao.takeCardToSend(after = last)?.let { it to send(it, token) }
@@ -100,6 +121,13 @@ class RecordSender(
         return later
     }
 
+    /** Checked before every card and every search: a list refresh can also be told to stop or to wait. */
+    private fun blocked(): Next? = when {
+        state.paused.value != null -> Next.STOP
+        state.waitLeft().isPositive() -> Next.TRY_LATER
+        else -> null
+    }
+
     /** The card is already SENDING. [card] is as it was before that. */
     private suspend fun send(card: ReviewCard, token: String): Next {
         val items = dao.itemsToSend(card.id)
@@ -117,7 +145,7 @@ class RecordSender(
             // Refused as a whole, by Wallet or by HourlyLimit, so nothing was recorded.
             401, 403, 409, 429 -> {
                 dao.setStatus(card.id, card.status)
-                return refused(code)
+                return refused(response, token)
             }
             else -> return unclear(card)
         }
@@ -126,26 +154,44 @@ class RecordSender(
         } catch (_: IOException) {
             return unclear(card)
         }
+        val error = if (code == 400) errorOf(text) else null
+        if (error == "limit_exceeded") { // about the account and not this card, and nothing was recorded
+            dao.setStatus(card.id, card.status)
+            state.pause(PauseReason.LIMIT_REACHED) { tokens.read() == token }
+            return Next.STOP
+        }
         val results = recordResults(text, items.size)
-        if (results == null && code != 400) return unclear(card)
-        results?.mapNotNullTo(used) { it.id }
+            ?: if (code == 400) items.map { RecordResult(null, error) } else return unclear(card)
+        results.mapNotNullTo(used) { it.id }
+        // Everything in a 400 is a client error. Any other failure than that is as unclear as a 500.
+        fun refused(result: RecordResult) = result.id == null && (code == 400 || result.clientError)
+        val done = results.all { it.id != null }
+        val needsUser = results.any(::refused)
         dao.inTransaction {
-            if (results != null && results.all { it.id != null }) {
+            if (done) {
                 dao.deleteCard(card.id, System.currentTimeMillis())
             } else {
-                results?.forEachIndexed { index, result ->
+                results.forEachIndexed { index, result ->
                     dao.update(
                         items[index].copy(
-                            status = if (result.id != null) OutboxStatus.SENT else OutboxStatus.FAILED,
+                            status = when {
+                                result.id != null -> OutboxStatus.SENT
+                                needsUser -> OutboxStatus.FAILED
+                                else -> OutboxStatus.QUEUED
+                            },
                             walletRecordId = result.id,
-                            lastError = result.error,
+                            lastError = when {
+                                result.id != null -> null
+                                refused(result) -> SendError.REFUSED.with(result.error)
+                                else -> SendError.UNCLEAR.with(result.error)
+                            },
                         ),
                     )
                 }
-                dao.setStatus(card.id, if (code == 400) CardStatus.FAILED else CardStatus.PARTIAL)
+                if (needsUser) dao.leaveToUser(card.id) else dao.setStatus(card.id, CardStatus.VERIFYING)
             }
         }
-        return Next.NEXT_CARD
+        return if (done || needsUser) Next.NEXT_CARD else Next.VERIFY
     }
 
     private suspend fun unclear(card: ReviewCard): Next {
@@ -153,8 +199,11 @@ class RecordSender(
         return Next.VERIFY
     }
 
-    /** The first two need the user: another token, or a subscription. */
-    private fun refused(code: Int) = if (code == 401 || code == 403) Next.STOP else Next.TRY_LATER
+    /** A 401 or 403 needs the user: another token, or a subscription. A 409 or 429 needs time. */
+    private fun refused(response: Response<*>, token: String): Next {
+        state.refused(response) { tokens.read() == token }
+        return if (response.code() == 401 || response.code() == 403) Next.STOP else Next.TRY_LATER
+    }
 
     /**
      * Looks a VERIFYING card up in Wallet, and sends once more only what two searches did not find. Until both have
@@ -168,11 +217,12 @@ class RecordSender(
         var found = emptyList<WalletRecord?>()
         for (pause in listOf(5.seconds, 10.seconds)) {
             wait(pause)
+            blocked()?.let { return it }
             val answer = try {
                 // One search covers the fee too: it has the account and the time of its transaction.
                 api.recordsLike(wanted.first(), token) ?: return Next.SKIP_CARD
             } catch (e: HttpException) {
-                return if (e.code() in listOf(401, 403, 409, 429)) refused(e.code()) else Next.SKIP_CARD
+                return if (e.code() in listOf(401, 403, 409, 429)) refused(e.response()!!, token) else Next.SKIP_CARD
             } catch (_: IOException) {
                 return Next.TRY_LATER
             } catch (_: JSONException) {
@@ -194,10 +244,10 @@ class RecordSender(
                         if (id != null) {
                             dao.update(item.copy(status = OutboxStatus.SENT, walletRecordId = id, lastError = null))
                         } else if (wanted[index] in doubtful) {
-                            dao.update(item.copy(status = OutboxStatus.FAILED, lastError = SIMILAR_RECORD))
+                            dao.update(item.copy(status = OutboxStatus.FAILED, lastError = SendError.SIMILAR_RECORD.code))
                         }
                     }
-                    dao.setStatus(card.id, if (doubtful.isEmpty()) CardStatus.SENDING else CardStatus.FAILED)
+                    if (doubtful.isEmpty()) dao.setStatus(card.id, CardStatus.SENDING) else dao.leaveToUser(card.id)
                 }
             }
             found.mapNotNullTo(used) { it?.id }
@@ -215,20 +265,32 @@ fun matchRecords(wanted: List<WalletRecord>, records: Collection<WalletRecord>):
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val sender = EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java).recordSender()
-        return if (sender.sendAll()) Result.retry() else Result.success()
+        val app = dependencies(applicationContext)
+        if (!app.recordSender().sendAll()) return Result.success()
+        if (!app.sendState().waitLeft().isPositive()) return Result.retry()
+        start(applicationContext) // replaces this run by one at the time Wallet asked for
+        return Result.success()
     }
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)
     interface Dependencies {
         fun recordSender(): RecordSender
+        fun sendState(): SendState
     }
 
     companion object {
         const val NAME = "send records"
 
-        /** Sends what is waiting as soon as there is a connection, also after the app was closed. */
+        private fun dependencies(context: Context) =
+            EntryPointAccessors.fromApplication(context.applicationContext, Dependencies::class.java)
+
+        fun state(context: Context): SendState = dependencies(context).sendState()
+
+        /**
+         * Sends what is waiting as soon as there is a connection and Wallet's waiting time is over, also after the app
+         * was closed.
+         */
         fun start(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 NAME,
@@ -237,6 +299,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<SyncWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setInitialDelay(state(context).waitLeft().inWholeMilliseconds, TimeUnit.MILLISECONDS)
                     .build(),
             )
         }

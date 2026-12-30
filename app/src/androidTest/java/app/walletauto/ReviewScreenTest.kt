@@ -61,6 +61,7 @@ class ReviewScreenTest {
     private lateinit var db: WalletDatabase
     private var viewModel by mutableStateOf<ReviewViewModel?>(null)
     private var opened: String? = null
+    private val state by lazy { testSendState(context) }
     private var cardToShow by mutableStateOf<Long?>(null)
 
     @Before
@@ -76,6 +77,7 @@ class ReviewScreenTest {
         db.close()
         context.deleteDatabase(NAME)
         Settings(context).oldestFirst = false
+        state.resume()
     }
 
     @Test
@@ -87,6 +89,27 @@ class ReviewScreenTest {
         node("-1,250.00 EGP").assertIsDisplayed()
         node(text(R.string.type_cc_purchase)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.review_empty)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPauseIsShownWithItsReasonUntilItEnds() {
+        show()
+        waitFor(R.string.review_empty)
+        rule.onNodeWithText(text(R.string.paused_title)).assertDoesNotExist()
+        for (reason in PauseReason.entries) {
+            state.pause(reason) { true }
+            waitFor(reason.message)
+            node(text(R.string.paused_title)).assertIsDisplayed()
+        }
+        node(text(R.string.paused_open_token)).performClick()
+        rule.runOnIdle { assertEquals("token", opened) }
+
+        add("SHOP")
+        waitFor("SHOP")
+        node(text(R.string.paused_title)).assertIsDisplayed()
+        node(text(R.string.card_accept)).assertIsDisplayed()
+        state.resume()
+        rule.waitUntilDoesNotExist(hasText(text(R.string.paused_title)), 5_000)
     }
 
     @Test
@@ -332,7 +355,7 @@ class ReviewScreenTest {
         rule.runOnIdle {
             val enricher = CardEnricher(db.dao())
             val acceptance = Acceptance(context, db.dao(), enricher) { SmsParser.open(context) }
-            viewModel = ReviewViewModel(db.dao(), Settings(context), enricher, acceptance)
+            viewModel = ReviewViewModel(db.dao(), Settings(context), enricher, acceptance, state)
         }
 
     /** Without a merchant the card is "not understood". */

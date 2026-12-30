@@ -281,14 +281,18 @@ Example: an InstaPay transfer of EGP 1,250 whose message was sent at 14:05 Cairo
 | Response | App behavior |
 | --- | --- |
 | 200 | Delete the card immediately (CARD-8) |
-| 207 | Store what succeeded, then handle each failed item by its `errorType` |
+| 207 | Store what succeeded, then handle each failed item by its `errorType`: `client_error` like a 400, anything else like a 500 |
 | 400 | Show the error on the card for editing, with no automatic retry |
-| 400 with `limit_exceeded` | Stop sending: the account has reached 60,000 records |
+| 400 with `limit_exceeded` | Pause the queue: the account has reached 60,000 records. No card is marked as failed |
 | 401 | Pause the queue and ask for a new token |
 | 403 | Pause the queue: the subscription is inactive or the token is not a Wallet token |
 | 409 | Wait for `retry_after_minutes`, because the first sync is not finished |
 | 429 | Wait for `Retry-After` |
 | 500 or a dropped connection | Search first (API-2), then retry with increasing delays |
+
+- **Pause:** ends only when a new token is saved or the connection test succeeds. While it lasts nothing is sent or searched, and the app shows one banner and one notification.
+- **Wait:** applies to new records and searches, and survives a restart. Without a usable value it is 5 minutes, and it is never more than 6 hours.
+- **Part of a card failed:** the card is PARTIAL if a part of it is in Wallet, otherwise FAILED. It is not sent again without the user.
 
 ### Behavior confirmed by a live test
 

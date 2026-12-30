@@ -28,6 +28,7 @@ class WalletLists @Inject constructor(
     private val api: WalletApi,
     private val tokens: TokenStore,
     private val dao: WalletDao,
+    private val state: SendState,
 ) {
     /** Anything but [TokenCheck.OK] leaves the old copy unchanged. */
     suspend fun refresh(): TokenCheck = withContext(Dispatchers.IO) {
@@ -36,6 +37,7 @@ class WalletLists @Inject constructor(
             dao.replaceWalletCache(api.lists(token)) // only after every page has loaded
             TokenCheck.OK
         } catch (e: HttpException) {
+            state.refused(e.response()!!) { tokens.read() == token } // the queue would get the same answer
             tokenCheck(e.code())
         } catch (_: IOException) {
             TokenCheck.NO_CONNECTION

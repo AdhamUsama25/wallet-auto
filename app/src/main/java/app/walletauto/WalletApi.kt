@@ -98,8 +98,8 @@ class RecordsBody(payloads: List<String>) : RequestBody() {
     }
 }
 
-/** [id] is null if the record was not created. */
-data class RecordResult(val id: String?, val error: String? = null)
+/** [id] is null if the record was not created. With [clientError] sending it again as it is would fail again. */
+data class RecordResult(val id: String?, val error: String? = null, val clientError: Boolean = false)
 
 /** One result for each of the [count] records sent, in the order they were sent. Null if the answer leaves any doubt. */
 fun recordResults(body: String, count: Int): List<RecordResult>? = try {
@@ -109,9 +109,17 @@ fun recordResults(body: String, count: Int): List<RecordResult>? = try {
         val success = item.getBoolean("success")
         if (success == id.isEmpty()) throw JSONException("Only a created record has an ID")
         item.getInt("inputIndex") to
-            if (success) RecordResult(id) else RecordResult(null, item.optString("error").ifEmpty { null })
+            if (success) RecordResult(id)
+            else RecordResult(null, item.optString("error").ifEmpty { null }, item.optString("errorType") == "client_error")
     }
     if (array.length() == count && byIndex.keys == (0 until count).toSet()) List(count, byIndex::getValue) else null
+} catch (_: JSONException) {
+    null
+}
+
+/** The "error" of a refusal that has no results, or null. */
+fun errorOf(body: String): String? = try {
+    JSONObject(body).optString("error").ifEmpty { null }
 } catch (_: JSONException) {
     null
 }

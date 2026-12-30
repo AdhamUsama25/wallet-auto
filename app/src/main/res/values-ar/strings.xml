@@ -28,6 +28,15 @@
     <string name="notification_new_card">بطاقة جديدة للمراجعة</string>
     <string name="notification_incomplete">هذه الرسالة تحتاج إلى استكمال</string>
 
+    <string name="paused_title">الإرسال إلى Wallet متوقف مؤقتًا</string>
+    <string name="paused_wrong_token">لم يعد Wallet يقبل الرمز. أدخل رمزًا جديدًا. البطاقات التي قبلتها محفوظة، وستُرسل بعد ذلك.</string>
+    <string name="paused_no_access">رفض Wallet الوصول. اشتراك Premium غير مفعّل، أو الوصول عبر API متوقف، أو أن هذا ليس رمز Wallet API. أصلح ذلك ثم اختبر الاتصال. البطاقات التي قبلتها محفوظة، وستُرسل بعد ذلك.</string>
+    <string name="paused_limit">وصل حسابك في Wallet إلى 60,000 سجل، ولا يقبل Wallet بعدها سجلات من تطبيقات أخرى. أفسح مكانًا في Wallet أو استخدم حسابًا آخر، ثم اختبر الاتصال. البطاقات التي قبلتها محفوظة.</string>
+    <string name="paused_open_token">فتح رمز Wallet</string>
+    <string name="error_refused">لم يقبل Wallet هذا السجل. عدّله ثم أرسله من جديد.</string>
+    <string name="error_unclear">حدث خطأ في Wallet، فقد يكون هذا مسجلًا أو لا. يبحث التطبيق عنه في Wallet قبل إرساله من جديد.</string>
+    <string name="error_similar">يوجد في Wallet سجل مشابه بالحساب والوقت والمبلغ نفسها، لكن باسم أو وصف مختلف. راجعه في Wallet قبل إرسال هذا.</string>
+
     <string name="permissions_title">الأذونات</string>
     <string name="permission_granted">مسموح</string>
     <string name="permission_not_granted">غير مسموح</string>

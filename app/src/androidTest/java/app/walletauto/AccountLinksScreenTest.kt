@@ -309,7 +309,7 @@ class AccountLinksScreenTest {
     private fun show(context: Context = this.context) {
         val dao = db.dao()
         val viewModel = AccountLinksViewModel(context, dao, CardEnricher(dao)) { parser }
-        val lists = WalletLists(walletApi(), TokenStore(this.context, "test_token"), dao)
+        val lists = WalletLists(walletApi(), TokenStore(this.context, "test_token"), dao, testSendState(this.context))
         val pickers = PickerViewModel(dao, lists) // never refreshed here
         restoration.setContent { AccountLinksScreen(viewModel = viewModel, pickers = pickers) }
         rule.waitUntilExactlyOneExists(hasText(text(R.string.links_add)), 5_000)

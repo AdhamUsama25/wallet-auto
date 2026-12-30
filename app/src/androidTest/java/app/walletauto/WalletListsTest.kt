@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.CacheKind
 import app.walletauto.data.WalletDatabase
 import java.io.IOException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -41,15 +43,17 @@ class WalletListsTest {
 
     /** Answers by list and offset, or a dropped connection for anything missing. Nothing is really sent. */
     private var pages = mapOf<String, String>()
+    private var code = 200
+    private val state = testSendState(context)
     private val api = walletApi(
         client = OkHttpClient.Builder().addInterceptor { chain ->
             val url = chain.request().url
             val body = pages[url.pathSegments.last() + url.queryParameter("offset")] ?: throw IOException("offline")
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
                 .body(body.toResponseBody()).build()
         }.build(),
     )
-    private val lists by lazy { WalletLists(api, store, db.dao()) }
+    private val lists by lazy { WalletLists(api, store, db.dao(), state) }
 
     @Before
     fun open() {
@@ -83,6 +87,31 @@ class WalletListsTest {
         assertEquals(listOf("Home", "Work"), names(CacheKind.LABEL))
         store.delete()
         assertEquals(TokenCheck.NO_TOKEN, runBlocking { lists.refresh() })
+    }
+
+    /** The queue would get the same answer. A list that loads does not end a pause. */
+    @Test
+    fun aRefusedRefreshAlsoStopsTheQueue() {
+        fun refresh() = runBlocking { lists.refresh() }
+        for ((answer, expected) in listOf(401 to PauseReason.WRONG_TOKEN, 403 to PauseReason.NO_ACCESS)) {
+            code = answer
+            refresh()
+            assertEquals(expected, state.paused.value)
+        }
+        code = 200
+        assertEquals(TokenCheck.OK, refresh())
+        assertEquals(PauseReason.NO_ACCESS, state.paused.value)
+        state.resume()
+
+        code = 500
+        refresh()
+        assertEquals(Duration.ZERO, state.waitLeft())
+        code = 409
+        pages = mapOf("accounts0" to """{"retry_after_minutes":7}""")
+        assertEquals(TokenCheck.SYNCING, refresh())
+        assertTrue(state.waitLeft() in 6.minutes..7.minutes)
+        assertEquals(null, state.paused.value)
+        assertEquals(listOf("Cash", "CIB"), names(CacheKind.ACCOUNT))
     }
 
     @Test

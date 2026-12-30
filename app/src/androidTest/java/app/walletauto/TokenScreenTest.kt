@@ -41,6 +41,7 @@ class TokenScreenTest {
 
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = TokenStore(context, "test_token")
+    private val state = testSendState(context)
 
     /** The answer of the fake server, or null for no connection. The app allows no cleartext, so nothing is really sent. */
     private var answer: Int? = 200
@@ -61,6 +62,7 @@ class TokenScreenTest {
 
     @Test
     fun savesOnlyATokenThatWalletAccepts() {
+        state.pause(PauseReason.WRONG_TOKEN) { true }
         show()
         rule.onNodeWithText(text(R.string.token_check_save)).assertIsNotEnabled()
         rule.onNode(hasSetTextAction()).performTextInput(" $OLD\n")
@@ -75,12 +77,14 @@ class TokenScreenTest {
             tap(R.string.token_check_save)
             waitFor(text(message))
             assertFalse(store.exists)
+            assertEquals(PauseReason.WRONG_TOKEN, state.paused.value)
         }
 
         answer = 200
         tap(R.string.token_check_save)
         waitFor(text(R.string.token_ok))
         waitFor(maskToken(OLD))
+        assertNull("sending goes on", state.paused.value)
         assertEquals("Bearer $OLD", sent)
         assertEquals(OLD, TokenStore(context, "test_token").read())
         rule.onNode(hasText(OLD, substring = true)).assertDoesNotExist()
@@ -108,6 +112,16 @@ class TokenScreenTest {
         tap(R.string.token_test)
         waitFor(text(R.string.token_no_connection))
         assertEquals("Bearer $NEW", sent)
+
+        state.pause(PauseReason.NO_ACCESS) { true }
+        answer = 403
+        tap(R.string.token_test)
+        waitFor(text(R.string.token_no_access))
+        assertEquals(PauseReason.NO_ACCESS, state.paused.value)
+        answer = 200
+        tap(R.string.token_test)
+        waitFor(text(R.string.token_ok))
+        assertNull(state.paused.value)
 
         tap(R.string.token_delete)
         rule.onNode(hasText(text(R.string.token_delete)) and hasAnyAncestor(isDialog())).performClick()
@@ -153,7 +167,7 @@ class TokenScreenTest {
     }
 
     private fun show() {
-        val viewModel = TokenViewModel(context, store, api)
+        val viewModel = TokenViewModel(context, store, api, state)
         rule.setContent { TokenScreen(viewModel = viewModel) }
         rule.waitUntil(5_000) { viewModel.loaded }
     }

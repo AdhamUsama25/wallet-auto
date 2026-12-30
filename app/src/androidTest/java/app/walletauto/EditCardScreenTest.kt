@@ -453,7 +453,7 @@ class EditCardScreenTest {
     private var viewModel by mutableStateOf<EditCardViewModel?>(null)
     private val pickers by lazy {
         val store = TokenStore(context, "test_token")
-        PickerViewModel(db.dao(), WalletLists(walletApi(), store, db.dao())) // never refreshed here
+        PickerViewModel(db.dao(), WalletLists(walletApi(), store, db.dao(), testSendState(context))) // never refreshed here
     }
 
     private fun reopen() {

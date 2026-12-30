@@ -64,7 +64,9 @@ class CatchUpWorker(context: Context, parameters: WorkerParameters) : CoroutineW
 /** WorkManager keeps the 6-hour schedule over a restart, but does not scan right after it. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) CatchUpWorker.start(context)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        CatchUpWorker.start(context)
+        SyncWorker.state(context).showAlert()
     }
 }
 

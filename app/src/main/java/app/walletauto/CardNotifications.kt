@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 private const val CHANNEL = "new cards"
 private const val GROUP = "new cards"
 private const val CARD_ID = "cardId"
+private const val OPEN_TOKEN = "openToken"
 
 /** Card IDs start at 1, and each is also the ID of the card's notification. */
 private const val SUMMARY = 0
@@ -129,11 +130,19 @@ class CardNotifications @Inject constructor(
 }
 
 /** Opens the app, or brings it forward as it is, and shows the card. */
-internal fun openCardIntent(context: Context, cardId: Long?): Intent = Intent(context, MainActivity::class.java)
+internal fun openCardIntent(context: Context, cardId: Long?): Intent =
+    openAppIntent(context).apply { if (cardId != null) putExtra(CARD_ID, cardId) }
+
+/** The same, for the token screen. */
+internal fun openTokenIntent(context: Context): Intent = openAppIntent(context).putExtra(OPEN_TOKEN, true)
+
+private fun openAppIntent(context: Context) = Intent(context, MainActivity::class.java)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    .apply { if (cardId != null) putExtra(CARD_ID, cardId) }
 
 /** The card to show, or null. Opening the app from the recent apps repeats its old intent, which does not count. */
 internal fun cardToShow(intent: Intent): Long? =
     if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null
     else intent.getLongExtra(CARD_ID, 0).takeIf { it > 0 }
+
+internal fun isForToken(intent: Intent): Boolean =
+    intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 && intent.getBooleanExtra(OPEN_TOKEN, false)

@@ -27,18 +27,26 @@ class MainActivity : ComponentActivity() {
     /** From a tapped notification, until the screen has shown it. */
     private var cardToShow by mutableStateOf<Long?>(null)
 
+    /** From the notification of a pause, until the token screen is open. */
+    private var openToken by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // After a rotation the intent is still the old one, and its card may have been shown already.
         cardToShow =
             if (savedInstanceState == null) cardToShow(intent)
             else savedInstanceState.getLong(CARD_TO_SHOW).takeIf { it > 0 }
+        openToken = savedInstanceState == null && isForToken(intent)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 val navigation = rememberNavController()
                 LaunchedEffect(cardToShow) {
                     if (cardToShow != null) navigation.popBackStack("review", inclusive = false)
+                }
+                LaunchedEffect(openToken) {
+                    if (openToken) navigation.navigate("token") { launchSingleTop = true }
+                    openToken = false
                 }
                 NavHost(navigation, startDestination = "review") {
                     composable("review") { ReviewScreen(navigation::navigate, cardToShow, { cardToShow = null }) }
@@ -74,6 +82,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         cardToShow(intent)?.let { cardToShow = it }
+        if (isForToken(intent)) openToken = true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

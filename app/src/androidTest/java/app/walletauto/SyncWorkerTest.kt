@@ -54,9 +54,12 @@ class SyncWorkerTest {
     private lateinit var messages: MessageIngest
     private lateinit var sender: RecordSender
     private lateinit var client: OkHttpClient
+    private lateinit var state: SendState
 
     /** The body of every request. */
     private val requests = Collections.synchronizedList(mutableListOf<String>())
+    private val tokens = Collections.synchronizedList(mutableListOf<String?>())
+    private var retryAfter: String? = null
     /** How many requests failed before the connection was made. */
     private var unreachable = 0
     private var reachable = true
@@ -67,7 +70,7 @@ class SyncWorkerTest {
     private var lastId = 0
     private var search: () -> Response.Builder = ::findAll
     private val searches = Collections.synchronizedList(mutableListOf<Long>())
-    /** Seconds on a clock that only [RecordSender] moves, by waiting. */
+    /** Seconds on a clock that only [RecordSender] moves, by waiting, or a test. */
     @Volatile private var clock = 0L
     private val sentAt = Collections.synchronizedList(mutableListOf<Long>())
 
@@ -97,18 +100,30 @@ class SyncWorkerTest {
             }
             assertEquals("POST", request.method)
             sentAt.add(clock)
+            tokens.add(request.header("Authorization"))
             val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
             requests.add(body)
             val (code, answer) = wallet(JSONArray(body))
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .apply { retryAfter?.let { header("Retry-After", it) } }
                 .body(answer.toResponseBody()).build()
         }.build()
-        sender = RecordSender(walletApi(client = client), store, db.dao()) { clock += it.inWholeSeconds }
+        state = testSendState(context, ::now)
+        sender = sender()
         runBlocking { db.dao().insert(Sender("CIB", defaultAccountId = "a1")) }
+    }
+
+    private fun now() = twoDaysAgo + clock * 1000
+
+    /** With what is on disk, as after a restart of the app. */
+    private fun sender(): RecordSender {
+        state = SendState(context, TEST_STATE, ::now)
+        return RecordSender(walletApi(client = client), store, db.dao(), state) { clock += it.inWholeSeconds }
     }
 
     @After
     fun close() {
+        state.resume()
         store.delete()
         db.close()
         context.deleteDatabase(NAME)
@@ -150,19 +165,26 @@ class SyncWorkerTest {
     @Test
     fun afterAFailedFeeOnlyTheFeeIsSentAgain() {
         val id = accepted()
-        results(207, FEE_FAILED, MAIN)
-        assertEquals(false, send())
-        assertEquals(CardStatus.PARTIAL, status(id))
-        assertEquals(listOf("MAIN SENT r1 null", "FEE FAILED null internal"), items(id))
+        val confirmed = listOf("MAIN SENT r1 null", "FEE QUEUED null unclear internal")
+        wallet = {
+            if (requests.size == 1) {
+                207 to """{"results":[$FEE_FAILED,$MAIN]}"""
+            } else {
+                assertEquals(confirmed, items(id))
+                429 to ""
+            }
+        }
+        assertEquals(true, send())
+        assertEquals("looked for first, because Wallet failed", listOf(5L, 15L), searches)
+        // A refusal must not make it forget what is already recorded.
+        assertEquals(CardStatus.VERIFYING, status(id))
+        assertEquals(confirmed, items(id))
         assertEquals(1, count("sms_message"))
 
-        // A refusal must not make it forget what is already recorded.
-        results(429)
-        assertEquals(true, send())
-        assertEquals(CardStatus.PARTIAL, status(id))
-
+        unblock()
         wallet = ::createAll
-        send()
+        assertEquals(false, send())
+        assertEquals("again before the third request", 4, searches.size)
         val fee = JSONArray(requests[0]).getJSONObject(1).toString()
         assertEquals(listOf(fee), JSONArray(requests[2]).objects().map { it.toString() })
         assertEquals(3, requests.size)
@@ -172,10 +194,13 @@ class SyncWorkerTest {
     @Test
     fun afterAFailedTransactionOnlyTheTransactionIsSentAgain() {
         accepted()
-        results(207, """{"inputIndex":0,"success":false,"error":"no"}""", FEE)
-        send()
-        wallet = ::createAll
-        send()
+        // Without a type, or with an unknown one, it is as unclear as a server_error.
+        wallet = {
+            if (requests.size == 1) 207 to """{"results":[{"inputIndex":0,"success":false,"errorType":"new"},$FEE]}"""
+            else createAll(it)
+        }
+        assertEquals(false, send())
+        assertEquals(2, searches.size)
         val main = JSONArray(requests[0]).getJSONObject(0).toString()
         assertEquals(listOf(main), JSONArray(requests[1]).objects().map { it.toString() })
         assertEquals(0, count("review_card"))
@@ -270,7 +295,7 @@ class SyncWorkerTest {
         wallet = { throw IOException("dropped") }
         val secondWait = CompletableDeferred<Unit>()
         val api = walletApi(client = client)
-        val stopped = RecordSender(api, store, db.dao()) {
+        val stopped = RecordSender(api, store, db.dao(), state) {
             clock += it.inWholeSeconds
             if (searches.size == 1) {
                 secondWait.complete(Unit)
@@ -320,15 +345,17 @@ class SyncWorkerTest {
     fun aRecordThatBelongsToAnotherItemIsNotFoundAgain() {
         val id = accepted(amount = "0.50")
         wallet = {
-            record(JSONArray().put(it.getJSONObject(0)), "r1")
-            207 to """{"results":[$MAIN,$FEE_FAILED]}"""
+            when (requests.size) {
+                1 -> {
+                    record(JSONArray().put(it.getJSONObject(0)), "r1")
+                    207 to """{"results":[$MAIN,$FEE_FAILED]}"""
+                }
+                2 -> throw IOException("dropped")
+                else -> recordAll(it)
+            }
         }
-        send()
-        assertEquals(CardStatus.PARTIAL, status(id))
-        wallet = {
-            if (requests.size == 2) throw IOException("dropped")
-            recordAll(it)
-        }
+        assertEquals(true, send())
+        assertEquals(CardStatus.VERIFYING, status(id))
         assertEquals(false, send())
         assertEquals(3, requests.size)
         assertEquals(requests[1], requests[2])
@@ -361,6 +388,7 @@ class SyncWorkerTest {
             assertEquals("case $index", failing, searches.size)
             assertEquals("case $index", CardStatus.VERIFYING, status(id))
             assertEquals("case $index", listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
+            unblock()
         }
         assertEquals("only the first try", 1, requests.size)
 
@@ -392,8 +420,8 @@ class SyncWorkerTest {
             throw IOException("dropped")
         }
         assertEquals(false, send())
-        assertEquals(CardStatus.FAILED, status(id))
-        assertEquals(listOf("MAIN SENT w1 null", "FEE FAILED null $SIMILAR_RECORD"), items(id))
+        assertEquals(CardStatus.PARTIAL, status(id))
+        assertEquals(listOf("MAIN SENT w1 null", "FEE FAILED null similar_record_in_wallet"), items(id))
         assertEquals(false, send())
         assertEquals(1, requests.size)
     }
@@ -433,6 +461,7 @@ class SyncWorkerTest {
             assertEquals("case $index", retry, send())
             assertEquals("one request, not one for each card, case $index", 1, requests.size)
             assertEquals("case $index", listOf(CardStatus.QUEUED, CardStatus.QUEUED), listOf(id, next).map(::status))
+            unblock()
         }
         requests.clear()
         reachable = false
@@ -463,7 +492,151 @@ class SyncWorkerTest {
         send()
         assertEquals(3, requests.size)
         assertEquals(listOf(CardStatus.FAILED, CardStatus.FAILED, null), listOf(id, unreadable, next).map(::status))
-        assertEquals(listOf("MAIN FAILED null Bad account", "FEE FAILED null internal"), items(id))
+        assertEquals(listOf("MAIN FAILED null refused Bad account", "FEE FAILED null refused internal"), items(id))
+        assertEquals(listOf("MAIN FAILED null refused", "FEE FAILED null refused"), items(unreadable))
+    }
+
+    /** 207: with a client_error the same would only fail again, so the user has to edit it. */
+    @Test
+    fun aPartThatWalletRefusesIsNotSentAgainByItself() {
+        val id = accepted()
+        val both = accepted()
+        val next = accepted()
+        val refused = """{"inputIndex":%d,"success":false,"error":"No such category","errorType":"client_error"}"""
+        wallet = {
+            when (requests.size) {
+                1 -> 207 to """{"results":[$MAIN,${refused.format(1)}]}"""
+                2 -> 207 to """{"results":[${refused.format(0)},$FEE_FAILED]}"""
+                else -> createAll(it)
+            }
+        }
+        repeat(2) { assertEquals(false, send()) }
+        assertEquals(listOf(CardStatus.PARTIAL, CardStatus.FAILED, null), listOf(id, both, next).map(::status))
+        assertEquals(listOf("MAIN SENT r1 null", "FEE FAILED null refused No such category"), items(id))
+        // Its fee may be recorded, but is not sent while the transaction still has to change.
+        assertEquals(listOf("MAIN FAILED null refused No such category", "FEE FAILED null unclear internal"), items(both))
+        assertEquals(listOf(3, 0), listOf(requests.size, searches.size))
+        assertEquals(2, count("sms_message"))
+    }
+
+    /** 400 with limit_exceeded, which is about the account and not the card. */
+    @Test
+    fun aFullAccountStopsTheQueueAndFailsNoCard() {
+        val ids = List(3) { accepted() }
+        wallet = { 400 to """{"error":"limit_exceeded","message":"Maximum of 60000 records reached"}""" }
+        repeat(2) { assertEquals(false, send()) }
+        assertEquals(1, requests.size)
+        assertEquals(PauseReason.LIMIT_REACHED, state.paused.value)
+        assertEquals(List(3) { CardStatus.QUEUED }, ids.map(::status))
+        assertEquals(listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(ids[0]))
+        state.resume()
+        wallet = ::createAll
+        assertEquals(false, send())
+        assertEquals(0, count("review_card"))
+    }
+
+    /** 401 and 403 */
+    @Test
+    fun aRefusedTokenStopsEverythingUntilItIsReplaced() {
+        for ((code, reason) in listOf(401 to PauseReason.WRONG_TOKEN, 403 to PauseReason.NO_ACCESS)) {
+            reset()
+            tokens.clear()
+            assertTrue(store.save("madeUpToken0000000000004444"))
+            val ids = List(5) { accepted() }
+            wallet = { code to "Forbidden" }
+            assertEquals(false, send())
+            assertEquals(reason, state.paused.value)
+            // Another run, a restart of the app and time change nothing.
+            sender = sender()
+            assertEquals(reason, state.paused.value)
+            clock += 48 * 3600
+            assertEquals(false, send())
+            assertEquals(1, requests.size)
+            assertEquals(0, searches.size)
+            assertEquals(List(5) { CardStatus.QUEUED }, ids.map(::status))
+
+            assertTrue(store.save("madeUpToken0000000000005555"))
+            state.resume()
+            wallet = ::createAll
+            assertEquals(false, send())
+            assertEquals(listOf("Bearer madeUpToken0000000000005555"), tokens.drop(1).distinct())
+            assertEquals(6, requests.size)
+            assertEquals("each once", 5, requests.drop(1).distinct().size)
+            assertEquals(0, count("review_card"))
+        }
+    }
+
+    @Test
+    fun aRefusalOfATokenThatWasJustReplacedDoesNotStopTheNewOne() {
+        accepted()
+        wallet = {
+            assertTrue(store.save("madeUpToken0000000000005555"))
+            state.resume()
+            401 to ""
+        }
+        assertEquals(false, send())
+        assertNull(state.paused.value)
+    }
+
+    /** 409 and 429, for new cards and for searches. */
+    @Test
+    fun nothingIsSentBeforeTheTimeWalletAskedFor() {
+        for (searching in listOf(false, true)) for ((code, seconds) in listOf(409 to 420L, 429 to 90L)) {
+            reset()
+            val id = accepted()
+            val body = if (code == 409) """{"error":"init_sync_in_progress","retry_after_minutes":7}""" else "{}"
+            val header = if (code == 429) "90" else null
+            retryAfter = header
+            wallet = { if (searching) throw IOException("dropped") else code to body }
+            search = { answer(code, body).apply { header?.let { header("Retry-After", it) } } }
+            assertEquals(true, send())
+            val asked = clock
+            val before = requests.size + searches.size
+            assertEquals(if (searching) CardStatus.VERIFYING else CardStatus.QUEUED, status(id))
+            assertEquals(seconds, state.waitLeft().inWholeSeconds)
+            assertNull("no alert for a short wait", state.paused.value)
+
+            accepted()
+            sender = sender()
+            clock = asked + seconds - 1
+            assertEquals(true, send())
+            assertEquals("a new card and a restart change nothing", before, requests.size + searches.size)
+
+            clock = asked + seconds
+            wallet = ::createAll
+            search = ::findAll
+            assertEquals(false, send())
+            assertEquals(0, count("review_card"))
+        }
+    }
+
+    /** As when a list refresh is refused while a card waits to be looked for. */
+    @Test
+    fun aSearchDoesNotStartAfterThePause() {
+        val id = accepted()
+        wallet = {
+            state.pause(PauseReason.WRONG_TOKEN) { true }
+            throw IOException("dropped")
+        }
+        assertEquals(false, send())
+        assertEquals(CardStatus.VERIFYING, status(id))
+        assertEquals(0, searches.size)
+    }
+
+    @Test
+    fun theWorkerIsPlannedForTheEndOfTheWait() {
+        val prefs = context.getSharedPreferences("sending", Context.MODE_PRIVATE)
+        val work = WorkManager.getInstance(context)
+        fun delay() = work.getWorkInfosForUniqueWork(SyncWorker.NAME).get().single().initialDelayMillis
+        try {
+            SyncWorker.state(context).waitFor(60.minutes)
+            SyncWorker.start(context)
+            assertTrue("${delay()}", delay() in 3_500_000..3_600_000)
+        } finally {
+            prefs.edit().clear().commit()
+        }
+        SyncWorker.start(context)
+        assertEquals(0L, delay())
     }
 
     @Test
@@ -521,14 +694,19 @@ class SyncWorkerTest {
             """{"inputIndex":$it,"success":true,"id":"r$it"}"""
         }
 
-    private fun results(code: Int, vararg results: String) {
-        wallet = { code to """{"results":[${results.joinToString(",")}]}""" }
+    /** Ends any pause and any wait. */
+    private fun unblock() {
+        state.resume()
+        clock += 6 * 3600
     }
 
     private fun reset() {
         for (list in listOf(requests, recorded, searches, sentAt)) list.clear()
         clock = 0
         search = ::findAll
+        retryAfter = null
+        context.getSharedPreferences(TEST_STATE, Context.MODE_PRIVATE).edit().clear().commit()
+        sender = sender()
     }
 
     /** Keeps [records] the way Wallet returns them: with an ID, and the time with milliseconds. */

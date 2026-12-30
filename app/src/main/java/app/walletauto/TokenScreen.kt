@@ -46,6 +46,7 @@ class TokenViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val store: TokenStore,
     private val api: WalletApi,
+    private val state: SendState,
 ) : ViewModel() {
     var loaded by mutableStateOf(false)
         private set
@@ -88,7 +89,7 @@ class TokenViewModel @Inject constructor(
         if (result != TokenCheck.OK) return@run result.message
         if (!withContext(Dispatchers.IO) { store.save(token) }) return@run R.string.token_not_stored
         WalletListsWorker.refreshNow(context)
-        SyncWorker.start(context)
+        resumeSending()
         masked = maskToken(token)
         replacing = false
         typed = ""
@@ -98,7 +99,15 @@ class TokenViewModel @Inject constructor(
     fun test() = run {
         val token = withContext(Dispatchers.IO) { store.read() }
         if (token == null) masked = null
-        if (token == null) R.string.token_lost else api.check(token).message
+        if (token == null) return@run R.string.token_lost
+        val result = api.check(token)
+        if (result == TokenCheck.OK) resumeSending()
+        result.message
+    }
+
+    private suspend fun resumeSending() {
+        withContext(Dispatchers.IO) { state.resume() }
+        SyncWorker.start(context)
     }
 
     fun delete() = viewModelScope.launch {

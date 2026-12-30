@@ -6,10 +6,14 @@ import java.io.IOException
 import java.net.ServerSocket
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import okhttp3.Headers
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -207,7 +211,7 @@ class WalletApiTest {
 
         assertEquals(listOf(RecordResult("r1"), RecordResult("r2")), read(main, fee))
         assertEquals("by index, not by place", listOf(RecordResult("r1"), RecordResult("r2")), read(fee, main))
-        assertEquals(listOf(RecordResult("r1"), RecordResult(null, "No such category")), read(failed, main))
+        assertEquals(listOf(RecordResult("r1"), RecordResult(null, "No such category", clientError = true)), read(failed, main))
         assertEquals(listOf(RecordResult(null)), read("""{"inputIndex":0,"success":false,"id":null}""", count = 1))
 
         assertNull("missing", read(main))
@@ -221,6 +225,50 @@ class WalletApiTest {
         assertNull("failed, but with an ID", read(main, """{"inputIndex":1,"success":false,"id":"r2"}"""))
         assertNull(read("1", "2"))
         for (body in listOf("", "<html>", "[]", "{}", """{"results":{}}""")) assertNull(recordResults(body, 1))
+    }
+
+    @Test
+    fun `only a client error is certain to fail again`() {
+        for ((type, certain) in listOf("client_error" to true, "server_error" to false, "new_type" to false)) {
+            val body = """{"results":[{"inputIndex":0,"success":false,"errorType":"$type"}]}"""
+            assertEquals(type, certain, recordResults(body, 1)!!.single().clientError)
+        }
+        assertEquals("limit_exceeded", errorOf("""{"error":"limit_exceeded","message":"Maximum reached"}"""))
+        for (body in listOf("", "Forbidden", "[]", "{}", """{"error":""}""")) assertNull(body, errorOf(body))
+    }
+
+    @Test
+    fun `waits as long as Wallet asks, within limits`() {
+        val now = Instant.parse("2026-12-30T12:00:00Z").toEpochMilli()
+        fun wait(retryAfter: String? = null, body: String = "", date: String? = null) = askedWait(
+            Headers.Builder().apply {
+                retryAfter?.let { add("Retry-After", it) }
+                date?.let { add("Date", it) }
+            }.build(),
+            body, now,
+        )
+        fun minutes(value: String) = wait(body = """{"error":"init_sync_in_progress","retry_after_minutes":$value}""")
+
+        assertEquals(60.seconds, wait("60"))
+        assertEquals(90.seconds, wait(" 90 "))
+        assertEquals(7.minutes, minutes("7"))
+        assertEquals(7.minutes, minutes("\"7\""))
+        assertEquals(30.seconds, minutes("0.5"))
+        assertEquals("the longer one", 7.minutes, wait("60", """{"retry_after_minutes":7}"""))
+
+        assertEquals(2.minutes, wait("Wed, 30 Dec 2026 12:02:00 GMT"))
+        assertEquals("by Wallet's own clock", 1.minutes, wait("Wed, 30 Dec 2026 15:02:00 GMT", date = "Wed, 30 Dec 2026 15:01:00 GMT"))
+
+        for (useless in listOf(null, "", "soon", "0", "-5", "1.5", "99999999999999999999", "Wed, 30 Dec 2026 11:00:00 GMT")) {
+            assertEquals("$useless", 5.minutes, wait(useless))
+        }
+        for (useless in listOf("null", "0", "-3", "\"soon\"", "\"NaN\"", "{}")) assertEquals(useless, 5.minutes, minutes(useless))
+        for (body in listOf("<html>", "[]", "{}")) assertEquals(body, 5.minutes, wait(body = body))
+
+        for (huge in listOf("9000000", "9223372036854775807", "Fri, 30 Dec 2095 12:00:00 GMT")) assertEquals(huge, 6.hours, wait(huge))
+        for (huge in listOf("1e300", "99999999999999999999")) assertEquals(huge, 6.hours, minutes(huge))
+        val limited = Headers.headersOf("Retry-After", "3601")
+        assertEquals("what HourlyLimit answers", 3601.seconds, askedWait(limited, "", now))
     }
 
     private fun record(

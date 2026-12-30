@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -85,7 +87,10 @@ class ReviewViewModel @Inject constructor(
     private val settings: Settings,
     private val enricher: CardEnricher,
     private val acceptance: Acceptance,
+    sendState: SendState,
 ) : ViewModel() {
+    val paused = sendState.paused
+
     /** Newest first. Null until loaded. */
     val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -120,6 +125,7 @@ fun ReviewScreen(
     val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
     val names by viewModel.names.collectAsStateWithLifecycle()
     val feeTypes by viewModel.feeTypes.collectAsStateWithLifecycle()
+    val paused by viewModel.paused.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
     ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
@@ -167,31 +173,34 @@ fun ReviewScreen(
             )
         },
     ) { padding ->
-        when {
-            cards == null -> {}
-            cards.isEmpty() -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(32.dp),
-                Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                Alignment.CenterHorizontally,
-            ) {
-                Text(stringResource(R.string.review_empty), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.review_empty_hint), textAlign = TextAlign.Center)
-            }
-            else -> LazyColumn(
-                Modifier.fillMaxSize().padding(padding),
-                list,
-                PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(cards, key = { it.card.id }) {
-                    CardItem(
-                        it, names, feeTypes, it.card.id == outlined,
-                        onEdit = { open("edit/${it.card.id}") },
-                        onFee = { openFee = it.card.id },
-                        onOpenMessage = { openCard = it.card.id },
-                        onReject = { rejecting = it.card.id },
-                        onAccept = { viewModel.accept(it.card.id) },
-                    )
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            paused?.let { PausedBanner(it) { open("token") } }
+            when {
+                cards == null -> {}
+                cards.isEmpty() -> Column(
+                    Modifier.fillMaxSize().padding(32.dp),
+                    Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    Alignment.CenterHorizontally,
+                ) {
+                    Text(stringResource(R.string.review_empty), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.review_empty_hint), textAlign = TextAlign.Center)
+                }
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    list,
+                    PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(cards, key = { it.card.id }) {
+                        CardItem(
+                            it, names, feeTypes, it.card.id == outlined,
+                            onEdit = { open("edit/${it.card.id}") },
+                            onFee = { openFee = it.card.id },
+                            onOpenMessage = { openCard = it.card.id },
+                            onReject = { rejecting = it.card.id },
+                            onAccept = { viewModel.accept(it.card.id) },
+                        )
+                    }
                 }
             }
         }
@@ -211,6 +220,19 @@ fun ReviewScreen(
             viewModel.reject(card.id)
             rejecting = null
         }) { rejecting = null }
+    }
+}
+
+/** Shown until sending goes on, like the notification of [SendState]. */
+@Composable
+private fun PausedBanner(reason: PauseReason, onOpenToken: () -> Unit) = Card(
+    Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+    colors = CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer),
+) {
+    Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp), Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.paused_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(reason.message), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onOpenToken, Modifier.align(Alignment.End)) { Text(stringResource(R.string.paused_open_token)) }
     }
 }
 

@@ -129,10 +129,11 @@ interface WalletDao {
     suspend fun takeCardToSend(after: Long): ReviewCard? =
         nextCardToSend(after)?.also { setStatus(it.id, CardStatus.SENDING) }
 
-    /** Only for [takeCardToSend]. */
+    /** Only for [takeCardToSend]. A FAILED item waits for the user, and so does the rest of its card. */
     @Query(
         "SELECT * FROM review_card WHERE status IN ('QUEUED', 'PARTIAL') AND id > :after " +
             "AND EXISTS(SELECT 1 FROM outbox_item WHERE cardId = review_card.id AND outbox_item.status != 'SENT') " +
+            "AND NOT EXISTS(SELECT 1 FROM outbox_item WHERE cardId = review_card.id AND outbox_item.status = 'FAILED') " +
             "ORDER BY id LIMIT 1",
     )
     suspend fun nextCardToSend(after: Long): ReviewCard?
@@ -150,6 +151,13 @@ interface WalletDao {
 
     @Query("UPDATE review_card SET status = :status WHERE id = :id")
     suspend fun setStatus(id: Long, status: CardStatus)
+
+    /** For a card with a FAILED item: PARTIAL if a part of it is in Wallet, otherwise FAILED. */
+    @Query(
+        "UPDATE review_card SET status = CASE WHEN EXISTS(SELECT 1 FROM outbox_item WHERE cardId = :id " +
+            "AND outbox_item.status = 'SENT') THEN 'PARTIAL' ELSE 'FAILED' END WHERE id = :id",
+    )
+    suspend fun leaveToUser(id: Long)
 
     /** What Wallet has not confirmed yet, the transaction before its fee. */
     @Query("SELECT * FROM outbox_item WHERE cardId = :cardId AND status != 'SENT' ORDER BY id")
