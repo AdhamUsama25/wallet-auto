@@ -9,10 +9,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,45 +42,61 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                val navigation = rememberNavController()
-                LaunchedEffect(cardToShow) {
-                    if (cardToShow != null) navigation.popBackStack("review", inclusive = false)
+                val setup: SetupViewModel = hiltViewModel()
+                when (setup.done) {
+                    null -> {} // for a moment, on the first start
+                    false -> {
+                        LaunchedEffect(openToken) { openToken = false } // the wizard goes to its own token step
+                        SetupScreen(setup)
+                    }
+                    true -> MainScreens()
                 }
-                LaunchedEffect(openToken) {
-                    if (openToken) navigation.navigate("token") { launchSingleTop = true }
-                    openToken = false
-                }
-                // A second tap does not open a second copy.
-                val open: (String) -> Unit = { route -> navigation.navigate(route) { launchSingleTop = true } }
-                NavHost(navigation, startDestination = "review") {
-                    composable("review") { ReviewScreen(open, cardToShow, { cardToShow = null }) }
-                    composable("notRecorded") {
-                        NotRecordedScreen(open, { navigation.popBackStack("review", inclusive = false) })
-                    }
-                    composable("edit/{cardId}", listOf(navArgument("cardId") { type = NavType.LongType })) {
-                        // Not popBackStack(): a second tap would close the screen below too.
-                        val close: () -> Unit = { navigation.popBackStack("edit/{cardId}", inclusive = true) }
-                        TitledScreen(R.string.edit_title, close) { EditCardScreen(close, it) }
-                    }
-                    composable("permissions") {
-                        TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
-                    }
-                    composable("senders") {
-                        TitledScreen(R.string.senders_title, navigation::popBackStack) { SendersScreen(it) }
-                    }
-                    composable("links") {
-                        TitledScreen(R.string.links_title, navigation::popBackStack) { AccountLinksScreen(it) }
-                    }
-                    composable("rules") {
-                        TitledScreen(R.string.rules_title, navigation::popBackStack) { RulesScreen(it) }
-                    }
-                    composable("fees") {
-                        TitledScreen(R.string.fee_types_title, navigation::popBackStack) { FeeTypesScreen(it) }
-                    }
-                    composable("token") {
-                        TitledScreen(R.string.token_title, navigation::popBackStack) { TokenScreen(it) }
-                    }
-                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MainScreens() {
+        val navigation = rememberNavController()
+        LaunchedEffect(cardToShow) {
+            if (cardToShow != null) navigation.popBackStack("review", inclusive = false)
+        }
+        LaunchedEffect(openToken) {
+            if (openToken) navigation.navigate("token") { launchSingleTop = true }
+            openToken = false
+        }
+        // A second tap does not open a second copy.
+        val open: (String) -> Unit = { route -> navigation.navigate(route) { launchSingleTop = true } }
+        NavHost(navigation, startDestination = "review") {
+            composable("review") { ReviewScreen(open, cardToShow, { cardToShow = null }) }
+            composable("notRecorded") {
+                NotRecordedScreen(open, { navigation.popBackStack("review", inclusive = false) })
+            }
+            composable("edit/{cardId}", listOf(navArgument("cardId") { type = NavType.LongType })) {
+                // Not popBackStack(): a second tap would close the screen below too.
+                val close: () -> Unit = { navigation.popBackStack("edit/{cardId}", inclusive = true) }
+                TitledScreen(R.string.edit_title, close) { EditCardScreen(close, it) }
+            }
+            composable("permissions") {
+                TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
+            }
+            composable("senders") {
+                TitledScreen(R.string.senders_title, navigation::popBackStack) { SendersScreen(it) }
+            }
+            composable("links") {
+                TitledScreen(R.string.links_title, navigation::popBackStack) { AccountLinksScreen(it) }
+            }
+            composable("rules") {
+                TitledScreen(R.string.rules_title, navigation::popBackStack) { RulesScreen(it) }
+            }
+            composable("fees") {
+                TitledScreen(R.string.fee_types_title, navigation::popBackStack) { FeeTypesScreen(it) }
+            }
+            composable("token") {
+                TitledScreen(R.string.token_title, navigation::popBackStack) { TokenScreen(it) }
+            }
+            composable("importStart") {
+                TitledScreen(R.string.import_title, navigation::popBackStack) { ImportStartScreen(it) }
             }
         }
     }

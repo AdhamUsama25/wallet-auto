@@ -352,6 +352,10 @@ interface WalletDao {
     @Query(FEE_CATEGORY)
     suspend fun feeCategory(): String?
 
+    /** For every fee type. Only inside [app.walletauto.CardEnricher.changeAndRecalculate]. */
+    @Query("UPDATE fee_type SET categoryId = :id")
+    suspend fun setFeeCategory(id: String)
+
     @Query("SELECT EXISTS(SELECT 1 FROM sender WHERE address = :address AND enabled)")
     suspend fun isChosenSender(address: String): Boolean
 

@@ -334,6 +334,7 @@ private fun Menu(open: (route: String) -> Unit) {
                 "rules" to R.string.rules_title,
                 "fees" to R.string.fee_types_title,
                 "token" to R.string.token_title,
+                "importStart" to R.string.import_title,
             )
             for ((route, title) in screens) {
                 DropdownMenuItem({ Text(stringResource(title)) }, {

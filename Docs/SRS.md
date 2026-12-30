@@ -35,7 +35,7 @@ Proposed stack: Jetpack Compose for the interface, Room for storage, WorkManager
 | --- | --- |
 | SMS-1 | The app receives `SMS_RECEIVED` through a receiver declared in the manifest, and joins the parts of long messages before parsing. |
 | SMS-2 | Only messages from the chosen senders are processed. All others are ignored and never stored. |
-| SMS-3 | The app scans the inbox on open, after a phone restart and every 6 hours. Each scan starts 24 hours before the previous one to cover delays, and never earlier than the import start date. |
+| SMS-3 | The app scans the inbox on open, after a phone restart and every 6 hours. Each scan starts 24 hours before the previous one to cover delays, and never earlier than the import start date. That date is when the setup started, or the start of a day the user chose, at most 30 days back, which is how long fingerprints are kept (SMS-5). After a change of date, the next scan starts at the new date. Until the setup is finished, nothing is received or scanned: the first scan finds what arrived meanwhile. |
 | SMS-4 | The transaction time `occurredAt` is the time the message was sent: `getTimestampMillis()` on arrival, and `date_sent` when scanning. If it is missing or in the future, the time of receipt is used. |
 | SMS-5 | Each message has a unique fingerprint: SHA-256 of the sender, sent time and normalized text. A repeated fingerprint never creates a second card. After the card is deleted, only the fingerprint is kept for 30 days, so the periodic scan does not recreate it. |
 | SMS-6 | Text is normalized before parsing: remove direction marks (such as U+061C), diacritics and tatweel, convert Arabic digits to 0–9, unify the forms of alef and collapse repeated spaces. |

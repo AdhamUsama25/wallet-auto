@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.days
 
 val DEFAULT_INSTAPAY_MARKERS = setOf("تحويل لحظي", "InstaPay", "IPN", "إنستاباي")
 
@@ -34,6 +35,40 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
             putStringSet("resend_cards", value?.cards?.mapTo(mutableSetOf()) { it.toString() })
             putInt("resend_skipped", value?.skipped ?: 0)
         }
+
+    /** Null until [isSetUp] has decided. */
+    val setupDone: Boolean?
+        get() = if ("setup_done" in prefs) prefs.getBoolean("setup_done", false) else null
+
+    /** Where the setup wizard goes on. */
+    var setupStep: SetupStep
+        get() = prefs.getString("setup_step", null).let { saved -> SetupStep.entries.find { it.name == saved } }
+            ?: SetupStep.TOKEN
+        set(value) = prefs.edit { putString("setup_step", value.name) }
+
+    /**
+     * Messages from before this moment are old, whatever an earlier version saved: it made no cards. Those that arrive
+     * while the user is in the wizard are not.
+     */
+    fun startSetup() {
+        if (setupDone == null) prefs.edit(commit = true) {
+            putBoolean("setup_done", false)
+            putLong("import_start", System.currentTimeMillis())
+        }
+    }
+
+    fun finishSetup() = prefs.edit(commit = true) {
+        putBoolean("setup_done", true)
+        // The clock can have been ahead when the setup started, and nothing would be imported until that time.
+        putLong("import_start", minOf(importStart, System.currentTimeMillis()))
+    }
+
+    /** Only for [InboxScan.importFrom], which says why there is a limit. Makes the next scan go back all the way. */
+    fun importFrom(time: Long) = prefs.edit(commit = true) {
+        val now = System.currentTimeMillis()
+        putLong("import_start", time.coerceIn(now - 30.days.inWholeMilliseconds, now))
+        putLong("last_scan", 0)
+    }
 
     /** Messages that arrived before this are never imported. It is the first launch until something sets it. */
     var importStart: Long

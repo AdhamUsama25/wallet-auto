@@ -286,4 +286,24 @@
     <string name="fee_type_category_missing">Choose a category for this fee.</string>
     <string name="fee_type_category_gone">The category was deleted or archived in Wallet. Choose another one.</string>
     <string name="fee_type_labels_gone">A label was deleted or archived in Wallet. Choose the labels again.</string>
+
+    <string name="setup_step">Setup: step %1$s of %2$s</string>
+    <string name="setup_next">Next</string>
+    <string name="setup_skip">Skip for now</string>
+    <string name="setup_finish">Finish</string>
+    <string name="setup_need_token">To go on, enter your Wallet token and tap Check and save.</string>
+    <string name="setup_token_refused">Wallet refused this token. To go on, replace it or test the connection.</string>
+    <string name="setup_need_permission">To go on, allow Messages. Notifications are optional.</string>
+    <string name="setup_need_sender">To go on, choose at least one sender and leave it switched on. If your bank is not in the list, open the app again after its next message.</string>
+    <string name="setup_optional">You can also do this later, from the menu.</string>
+    <string name="setup_loading">Loading your accounts, categories and labels from Wallet…</string>
+    <string name="setup_try_again">Try again</string>
+    <string name="setup_fee_title">Fee category</string>
+    <string name="setup_fee_why">A fee becomes its own record in Wallet, in this category. The app uses Charges, Fees if your Wallet has it.</string>
+
+    <string name="import_title">Import start date</string>
+    <string name="import_since">Bank messages become cards if they arrived after:</string>
+    <string name="import_why">If you have not recorded older transactions in Wallet yet, choose an earlier date, up to %s days back. Cards you already accepted or rejected do not come back, and a later date removes no cards.</string>
+    <string name="import_choose">Choose a date</string>
+    <string name="import_now">From now on</string>
 </resources>

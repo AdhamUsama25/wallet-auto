@@ -576,7 +576,10 @@ class ReviewScreenTest {
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val setup = SetupIs(done = true)
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
     /** The screen needs its Hilt-injected view model, so this also proves injection works. */

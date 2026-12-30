@@ -62,6 +62,7 @@ class CatchUpWorkerTest {
         db = WalletDatabase.open(context, NAME)
         // The scan that MainActivity starts uses the app's real settings, so stay out of its way.
         settings = openSettings()
+        settings.finishSetup()
         settings.importStart = now - 60 * DAY
         runBlocking {
             db.dao().insert(Sender(BANK))
@@ -136,6 +137,85 @@ class CatchUpWorkerTest {
         assertTrue(first in now..System.currentTimeMillis())
         Thread.sleep(5)
         assertEquals(first, openSettings().importStart)
+    }
+
+    /** SMS-3, with the default date. */
+    @Test
+    fun duringTheSetupNothingIsProcessedAndNothingIsLost() {
+        context.deleteSharedPreferences(NAME)
+        settings = openSettings()
+        settings.importStart = now - 9 * DAY // from an earlier version that was opened, but never set up
+        runBlocking { listOf(BANK, OFF).forEach { db.dao().removeSender(it) } }
+        receive("EGP 1", receivedAt = now - HOUR)
+        scan() // as on the first opening, which starts the setup
+        assertEquals(false, settings.setupDone)
+        runBlocking { db.dao().chooseSender(Sender(BANK)) }
+        receive("EGP 2", receivedAt = System.currentTimeMillis())
+        scan()
+        assertEquals(emptyList<String>(), saved())
+        assertEquals(0, settings.lastScan)
+        settings.finishSetup()
+        scan()
+        scan()
+        assertEquals(listOf("EGP 2"), saved())
+    }
+
+    @Test
+    fun anInstallationThatWasInUseGoesOnAsItWas() {
+        fun isSetUp() = runBlocking { isSetUp(settings, db.dao()) }
+        for (scanned in listOf(0L, now - 2 * DAY)) { // 0: with a sender, but closed before its first scan
+            context.deleteSharedPreferences(NAME)
+            settings = openSettings()
+            settings.importStart = now - 40 * DAY
+            settings.lastScan = scanned
+            assertTrue(isSetUp())
+            assertEquals(now - 40 * DAY, settings.importStart)
+            assertEquals(scanned, settings.lastScan)
+            runBlocking { db.dao().removeSender(BANK) }
+            assertTrue("decided once", isSetUp())
+            runBlocking { db.dao().removeSender(OFF) }
+        }
+        settings.lastScan = now - 2 * DAY
+        runBlocking { db.dao().chooseSender(Sender(BANK)) }
+        receive("EGP 1", receivedAt = now - 4 * DAY)
+        receive("EGP 2", receivedAt = now - HOUR) // while the app was being updated
+        scan()
+        assertEquals(listOf("EGP 2"), saved())
+    }
+
+    @Test
+    fun anEarlierDateImportsOnceAndBringsNoAnsweredCardBack() {
+        settings.importStart = now - 2 * HOUR
+        receive("OLD EGP 1", receivedAt = now - 20 * DAY)
+        receive("ANSWERED EGP 2", receivedAt = now - HOUR)
+        receive("WAITING EGP 3", receivedAt = now - HOUR)
+        receive("ANSWERED LONG AGO EGP 4", receivedAt = now - 28 * DAY)
+        val longAgo = fingerprint(BANK, now - 28 * DAY, normalize("ANSWERED LONG AGO EGP 4"))
+        runBlocking { db.dao().insert(ProcessedFingerprint(longAgo, now - 28 * DAY)) }
+        scan()
+        assertEquals(listOf("ANSWERED EGP 2", "WAITING EGP 3"), saved())
+        runBlocking { db.dao().deleteCard(1, now) }
+
+        runBlocking { inbox().importFrom(now - 29 * DAY) }
+        scan()
+        scan()
+        assertEquals(listOf("WAITING EGP 3", "OLD EGP 1"), saved())
+
+        runBlocking { inbox().importFrom(now) }
+        scan()
+        assertEquals("a later date removes no card", listOf("WAITING EGP 3", "OLD EGP 1"), saved())
+    }
+
+    /** Hashes are kept for 30 days, so before that nothing stops an answered card. */
+    @Test
+    fun theImportStartIsNeverInTheFutureNorOver30DaysAgo() {
+        runBlocking { inbox().importFrom(now - 60 * DAY) }
+        assertTrue(settings.importStart in now - 30 * DAY..System.currentTimeMillis() - 30 * DAY)
+        runBlocking { inbox().importFrom(now + DAY) }
+        assertTrue(settings.importStart in now..System.currentTimeMillis())
+        settings.importStart = now + DAY // saved while the clock was ahead
+        settings.finishSetup()
+        assertTrue(settings.importStart in now..System.currentTimeMillis())
     }
 
     @Test
@@ -239,7 +319,10 @@ class CatchUpWorkerTest {
 
     /** [onMessage] runs when a message is about to be parsed. */
     private fun scan(onMessage: () -> Unit = {}) =
-        runBlocking { InboxScan(context, db.dao(), ingest(onMessage), settings, CardNotifications(context, db)).run() }
+        runBlocking { inbox(onMessage).run() }
+
+    private fun inbox(onMessage: () -> Unit = {}) =
+        InboxScan(context, db.dao(), ingest(onMessage), settings, CardNotifications(context, db))
 
     private fun ingest(onMessage: () -> Unit = {}) = MessageIngest(db.dao(), CardEnricher(db.dao())) {
         onMessage()

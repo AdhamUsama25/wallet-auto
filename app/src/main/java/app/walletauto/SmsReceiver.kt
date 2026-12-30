@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony.Sms.Intents
+import app.walletauto.data.WalletDao
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +16,8 @@ import kotlinx.coroutines.launch
 class SmsReceiver : BroadcastReceiver() {
     @Inject lateinit var messages: MessageIngest
     @Inject lateinit var notifications: CardNotifications
+    @Inject lateinit var settings: Settings
+    @Inject lateinit var dao: WalletDao
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intents.SMS_RECEIVED_ACTION) return
@@ -23,6 +26,7 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync() // keeps the process alive until finish(), for about 10 seconds at most
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (!isSetUp(settings, dao)) return@launch // it stays in the inbox for the first scan
                 val cardId = messages.ingest(sms.sender, sms.text, sms.sentAt, receivedAt)
                 if (cardId != null) {
                     notifications.show(listOf(cardId))

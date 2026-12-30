@@ -83,9 +83,17 @@ class InboxScan @Inject constructor(
 ) {
     suspend fun run() = oneAtATime.withLock { withContext(Dispatchers.IO) { scan() } }
 
+    /**
+     * Imports from [time] on. The next scan goes back to it, and may find messages whose cards were answered. Only
+     * their hashes stop those, and hashes are kept for 30 days, so an older [time] becomes 30 days ago. Existing cards
+     * stay. Waits for a running scan, which would otherwise save its own time over this.
+     */
+    suspend fun importFrom(time: Long) = oneAtATime.withLock { withContext(Dispatchers.IO) { settings.importFrom(time) } }
+
     private suspend fun scan() {
+        if (!isSetUp(settings, dao)) return // the scan at the end of the setup finds what arrives until then
         val startedAt = System.currentTimeMillis()
-        val importStart = settings.importStart // first, because reading it saves the first launch
+        val importStart = settings.importStart
         // Without a permission or a sender nothing is scanned, so the scan time must not move.
         if (!hasSmsPermission(context)) return
         val senders = dao.senders().first().filter { it.enabled }.map { it.address }

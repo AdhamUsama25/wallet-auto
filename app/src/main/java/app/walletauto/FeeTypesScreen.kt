@@ -132,7 +132,7 @@ private fun typesOf(type: FeeType): String {
     return if (names.isEmpty()) "" else ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(names)
 }
 
-private fun categoryWarning(type: FeeType, names: List<WalletCacheItem>): Int? = when {
+internal fun categoryWarning(type: FeeType, names: List<WalletCacheItem>): Int? = when {
     type.categoryId == null -> R.string.fee_type_category_missing
     gone(names, CacheKind.CATEGORY, setOf(type.categoryId)).isNotEmpty() -> R.string.fee_type_category_gone
     else -> null

@@ -286,4 +286,24 @@
     <string name="fee_type_category_missing">اختر تصنيفًا لهذه الرسوم.</string>
     <string name="fee_type_category_gone">التصنيف محذوف أو مؤرشف في Wallet. اختر تصنيفًا آخر.</string>
     <string name="fee_type_labels_gone">أحد الوسوم محذوف أو مؤرشف في Wallet. اختر الوسوم من جديد.</string>
+
+    <string name="setup_step">الإعداد: الخطوة %1$s من %2$s</string>
+    <string name="setup_next">التالي</string>
+    <string name="setup_skip">التخطي الآن</string>
+    <string name="setup_finish">إنهاء</string>
+    <string name="setup_need_token">للمتابعة، أدخل رمز Wallet ثم اضغط «تحقق واحفظ».</string>
+    <string name="setup_token_refused">رفض Wallet هذا الرمز. للمتابعة، استبدله أو اختبر الاتصال.</string>
+    <string name="setup_need_permission">للمتابعة، اسمح بالرسائل. الإشعارات اختيارية.</string>
+    <string name="setup_need_sender">للمتابعة، اختر مرسلًا واحدًا على الأقل واتركه مفعّلًا. إذا لم تجد بنكك في القائمة، فافتح التطبيق مرة أخرى بعد وصول رسالته التالية.</string>
+    <string name="setup_optional">يمكنك أيضًا فعل ذلك لاحقًا من القائمة.</string>
+    <string name="setup_loading">جارٍ تحميل حساباتك وتصنيفاتك ووسومك من Wallet…</string>
+    <string name="setup_try_again">إعادة المحاولة</string>
+    <string name="setup_fee_title">تصنيف الرسوم</string>
+    <string name="setup_fee_why">تُسجَّل الرسوم في Wallet كسجل منفصل ضمن هذا التصنيف. يستخدم التطبيق تصنيف Charges, Fees إن وُجد في Wallet.</string>
+
+    <string name="import_title">تاريخ بدء الاستيراد</string>
+    <string name="import_since">تتحول رسائل البنك إلى بطاقات إذا وصلت بعد:</string>
+    <string name="import_why">إذا لم تسجّل معاملات أقدم في Wallet بعد، فاختر تاريخًا أسبق، حتى %s يومًا مضت. البطاقات التي قبلتها أو رفضتها لا تعود، والتاريخ الأحدث لا يحذف أي بطاقة.</string>
+    <string name="import_choose">اختيار تاريخ</string>
+    <string name="import_now">من الآن فصاعدًا</string>
 </resources>

@@ -232,7 +232,7 @@ private fun DatesDialog(
 
 /** The date picker works in midnights UTC, wherever the phone is. */
 private fun LocalDate.toPicker() = toEpochDay() * 1.days.inWholeMilliseconds
-private fun fromPicker(time: Long) = LocalDate.ofEpochDay(Math.floorDiv(time, 1.days.inWholeMilliseconds))
+internal fun fromPicker(time: Long) = LocalDate.ofEpochDay(Math.floorDiv(time, 1.days.inWholeMilliseconds))
 
 /** Such as "Dec 3 – 9, 2026", in the app's language. */
 @Composable
