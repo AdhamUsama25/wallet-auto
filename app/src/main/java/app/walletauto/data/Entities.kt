@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.io.Serializable
 import java.math.BigDecimal
 
 // Every `...Minor` field is whole piasters. Every `...At` and `...Time` field is epoch milliseconds, UTC.
@@ -139,6 +140,7 @@ data class OutboxItem(
     val lastError: String? = null,
 )
 
+/** Serializable, so that an unsaved one survives in saved instance state. */
 @Entity(tableName = "account_mapping", indices = [Index("sender", "digits", unique = true)])
 data class AccountMapping(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -148,7 +150,7 @@ data class AccountMapping(
     val digits: String,
     val label: String? = null,
     val accountId: String,
-)
+) : Serializable
 
 @Entity(tableName = "rule", indices = [Index("order", unique = true)])
 data class Rule(

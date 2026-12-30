@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 class SendersViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: WalletDao,
+    private val enricher: CardEnricher,
 ) : ViewModel() {
     /** Null until loaded. */
     val chosen = dao.senders().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -62,7 +63,7 @@ class SendersViewModel @Inject constructor(
 
     fun choose(address: String) = viewModelScope.launch { dao.chooseSender(Sender(address)) }
     fun enable(address: String, enabled: Boolean) = viewModelScope.launch { dao.enableSender(address, enabled) }
-    fun remove(address: String) = viewModelScope.launch { dao.removeSender(address) }
+    fun remove(address: String) = viewModelScope.launch { enricher.changeLinks { removeSender(address) } }
 }
 
 /**
@@ -128,11 +129,11 @@ fun SendersScreen(modifier: Modifier = Modifier, viewModel: SendersViewModel = h
 }
 
 /** Without this, Arabic shows the plus sign of "+20100" on the wrong side. */
-private fun shown(address: String): String =
+internal fun shown(address: String): String =
     BidiFormatter.getInstance().unicodeWrap(address, TextDirectionHeuristics.LTR)
 
 @Composable
-private fun Header(title: Int) = Text(
+internal fun Header(title: Int) = Text(
     stringResource(title),
     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     color = MaterialTheme.colorScheme.primary,

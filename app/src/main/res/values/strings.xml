@@ -115,4 +115,37 @@
     <string name="edit_too_long">Use 255 characters at most.</string>
     <string name="edit_time_too_late">The time cannot be more than 24 hours from now.</string>
     <string name="edit_gone">This card is no longer waiting for review, so it cannot be edited.</string>
+
+    <string name="links_title">Account links</string>
+    <string name="links_why">Link the last 4 digits of your cards and bank account numbers to your Wallet accounts, and each new card gets its account by itself.</string>
+    <string name="links_add">Link a number</string>
+    <string name="links_found">Found in your messages</string>
+    <string name="links_found_none">There are no other numbers in the messages of your chosen senders.</string>
+    <string name="links_need_permission">Allow Messages in Permissions to see the numbers in your messages.</string>
+    <string name="links_accounts">Accounts</string>
+    <string name="links_no_accounts">No accounts yet. Add your Wallet token, or tap Link a number, then Account, and pull down to load them.</string>
+    <string name="links_none">No linked numbers</string>
+    <string name="links_account_gone">Deleted or archived in Wallet. Choose another account.</string>
+    <string name="links_defaults">Default accounts</string>
+    <string name="links_defaults_why">Used for a message whose number is not linked.</string>
+    <string name="links_set_default">Use %1$s as the default account for %2$s?</string>
+    <string name="links_remove_default">Remove the default account of %s?</string>
+    <string name="links_delete">Delete the link of %s?</string>
+    <string name="links_affected">Pending cards that will change: %s</string>
+    <string name="link_edit">Edit the link</string>
+    <string name="link_edit_number">Edit the link of %s</string>
+    <string name="link_delete_number">Delete the link of %s</string>
+    <string name="link_action">Link</string>
+    <string name="link_number">Link %s</string>
+    <string name="link_digits">Last 4 digits</string>
+    <string name="link_digits_wrong">Enter exactly 4 digits.</string>
+    <string name="link_duplicate">This number is already linked to %s for the same sender.</string>
+    <string name="link_account_missing">Choose an account.</string>
+    <string name="link_kind">Type</string>
+    <string name="link_debit_card">Debit card</string>
+    <string name="link_credit_card">Credit card</string>
+    <string name="link_account_number">Bank account number</string>
+    <string name="link_name">Name (optional)</string>
+    <string name="link_sender">Sender</string>
+    <string name="link_any_sender">Any sender</string>
 </resources>

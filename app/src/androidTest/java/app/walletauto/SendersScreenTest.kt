@@ -16,7 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.walletauto.data.ReviewCard
 import app.walletauto.data.Sender
+import app.walletauto.data.SmsMessage
+import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -70,7 +73,7 @@ class SendersScreenTest {
 
     @Test
     fun choosesDisablesAndRemovesASenderAndStoresNothingElse() {
-        val viewModel = SendersViewModel(context, db.dao())
+        val viewModel = SendersViewModel(context, db.dao(), CardEnricher(db.dao()))
         rule.setContent { SendersScreen(viewModel = viewModel) }
 
         rule.waitUntilExactlyOneExists(hasText(BANK), 5_000) // once, although it sent two messages
@@ -97,6 +100,21 @@ class SendersScreenTest {
             it.moveToFirst()
             assertEquals(0, it.getInt(0))
         }
+    }
+
+    @Test
+    fun removingASenderTakesItsDefaultAccountFromPendingCards() {
+        val dao = db.dao()
+        val card = runBlocking {
+            dao.insert(Sender(BANK, defaultAccountId = "a1"))
+            val message = SmsMessage(sender = BANK, body = "EGP 5", sentAt = 1, receivedAt = 1, fingerprint = "a")
+            dao.insertIfNew(message) {
+                ReviewCard(smsId = it, type = TransactionType.NOT_UNDERSTOOD, accountId = "a1", occurredAt = 1)
+            }!!
+        }
+        runBlocking { SendersViewModel(context, dao, CardEnricher(dao)).remove(BANK).join() }
+        assertEquals(emptyList<Sender>(), saved())
+        assertEquals(null, runBlocking { dao.card(card)!!.accountId })
     }
 
     private fun saved() = runBlocking { db.dao().senders().first() }

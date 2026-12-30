@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -108,8 +109,15 @@ interface WalletDao {
     /** Only inside [app.walletauto.CardEnricher.changeLinks], like every change to a link. */
     @Update suspend fun update(link: AccountMapping)
 
+    /** Only inside [app.walletauto.CardEnricher.changeLinks]. */
+    @Delete suspend fun delete(link: AccountMapping)
+
     @Query("SELECT defaultAccountId FROM sender WHERE address = :address")
     suspend fun defaultAccount(address: String): String?
+
+    /** Only inside [app.walletauto.CardEnricher.changeLinks]. Null for no default account. */
+    @Query("UPDATE sender SET defaultAccountId = :accountId WHERE address = :address")
+    suspend fun setDefaultAccount(address: String, accountId: String?)
 
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
@@ -127,6 +135,7 @@ interface WalletDao {
     @Query("UPDATE sender SET enabled = :enabled WHERE address = :address")
     suspend fun enableSender(address: String, enabled: Boolean)
 
+    /** Only inside [app.walletauto.CardEnricher.changeLinks]: the sender's default account goes with it. */
     @Query("DELETE FROM sender WHERE address = :address")
     suspend fun removeSender(address: String)
 

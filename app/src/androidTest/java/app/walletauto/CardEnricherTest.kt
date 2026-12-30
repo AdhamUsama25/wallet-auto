@@ -12,9 +12,12 @@ import app.walletauto.data.Sender
 import app.walletauto.data.WalletDao
 import app.walletauto.data.WalletDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -121,6 +124,58 @@ class CardEnricherTest {
             assertEquals("main", account(id))
             assertEquals(listOf(first), runBlocking { db.dao().linksOf(digits) })
         }
+    }
+
+    @Test
+    fun countingGivesTheNumberOfCardsThatSavingChangesAndSavesNothing() {
+        val link = link("1111", "main")
+        val cards = listOf(atm("1111"), atm("1111"), atm("2222"))
+        val byHand = atm("1111")
+        runBlocking { db.dao().editPendingCard(byHand) { CardDraft(account = "mine").applyTo(it) } }
+
+        fun dump() = runBlocking {
+            Triple(db.dao().pendingCards().first(), db.dao().links().first(), db.dao().senders().first())
+        }
+        val changes: List<suspend WalletDao.() -> Unit> = listOf(
+            { update(link.copy(label = "Card")) },
+            { update(link.copy(accountId = "moved")) },
+            { insert(AccountMapping(kind = MappingKind.DEBIT_CARD, digits = "2222", accountId = "second")) },
+            { setDefaultAccount("CIB", "new default") },
+            { delete(link) },
+            { setDefaultAccount("CIB", null) },
+        )
+        val counts = changes.map { change ->
+            val before = dump()
+            val count = runBlocking { enricher.countAffected(change) }
+            assertEquals("counting saved something", before, dump())
+            change(change)
+            val changed = before.first.zip(dump().first).count { (old, new) -> old != new }
+            assertEquals(changed, count)
+            count
+        }
+        assertEquals(listOf(0, 2, 1, 0, 2, 2), counts)
+        assertEquals(listOf(null, null, "second", "mine"), (cards + byHand).map(::account))
+    }
+
+    /** The count is made again whenever the pending cards change, so waking them up would never end. */
+    @Test
+    fun countingDoesNotReportAChangeOfTheCards() = runBlocking {
+        atm("1111")
+        val reports = Channel<Unit>(Channel.UNLIMITED)
+        val watching = launch(Dispatchers.IO) { db.dao().pendingCards().collect { reports.send(Unit) } }
+        reports.receive()
+        assertEquals(1, enricher.countAffected { setDefaultAccount("CIB", null) })
+        assertNull(withTimeoutOrNull(1_000) { reports.receive() })
+        enricher.changeLinks { setDefaultAccount("CIB", null) }
+        withTimeout(5_000) { reports.receive() }
+        watching.cancel()
+    }
+
+    @Test
+    fun countingARefusedLinkThrowsLikeSavingIt() {
+        link("1111", "main")
+        val again = AccountMapping(kind = MappingKind.CREDIT_CARD, digits = "1111", accountId = "second")
+        assertThrows(SQLiteConstraintException::class.java) { runBlocking { enricher.countAffected { insert(again) } } }
     }
 
     /** Whichever comes first, the card ends with the account of the link. */

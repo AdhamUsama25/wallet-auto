@@ -23,13 +23,34 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
      * account. Pending cards follow in the same transaction. If [change] fails, for example because the
      * number is already linked for that sender, nothing is changed.
      */
-    suspend fun changeLinks(change: suspend WalletDao.() -> Unit) = dao.inTransaction {
+    suspend fun changeLinks(change: suspend WalletDao.() -> Unit) = dao.inTransaction { changeAndRecalculate(change) }
+
+    /**
+     * How many pending cards [changeLinks] would update. It makes the same change and rolls it back, so
+     * the number cannot differ from what saving does.
+     */
+    suspend fun countAffected(change: suspend WalletDao.() -> Unit): Int {
+        var affected = 0
+        try {
+            dao.inTransaction {
+                affected = changeAndRecalculate(change)
+                throw RollBack()
+            }
+        } catch (_: RollBack) {
+        }
+        return affected
+    }
+
+    /** Returns how many cards it updated. */
+    private suspend fun changeAndRecalculate(change: suspend WalletDao.() -> Unit): Int {
         dao.change()
-        for ((card, sender) in dao.pendingCardsWithSender()) {
+        return dao.pendingCardsWithSender().count { (card, sender) ->
             val enriched = enrich(card, sender)
-            if (enriched != card) dao.update(enriched)
+            (enriched != card).also { if (it) dao.update(enriched) }
         }
     }
+
+    private class RollBack : Exception()
 }
 
 /**

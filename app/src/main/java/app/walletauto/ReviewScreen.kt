@@ -177,6 +177,7 @@ private fun Menu(open: (route: String) -> Unit) {
             val screens = listOf(
                 "permissions" to R.string.permissions_title,
                 "senders" to R.string.senders_title,
+                "links" to R.string.links_title,
                 "token" to R.string.token_title,
             )
             for ((route, title) in screens) {

@@ -115,4 +115,37 @@
     <string name="edit_too_long">الحد الأقصى 255 حرفًا.</string>
     <string name="edit_time_too_late">لا يمكن أن يتجاوز الوقت 24 ساعة من الآن.</string>
     <string name="edit_gone">لم تعد هذه البطاقة في انتظار المراجعة، فلا يمكن تعديلها.</string>
+
+    <string name="links_title">ربط الحسابات</string>
+    <string name="links_why">اربط آخر 4 أرقام من بطاقاتك وحساباتك البنكية بحساباتك في Wallet، فيُحدَّد حساب كل بطاقة جديدة تلقائيًا.</string>
+    <string name="links_add">ربط رقم</string>
+    <string name="links_found">الموجودة في رسائلك</string>
+    <string name="links_found_none">لا توجد أرقام أخرى في رسائل المرسلين المختارين.</string>
+    <string name="links_need_permission">اسمح بالرسائل من شاشة الأذونات لترى الأرقام الموجودة في رسائلك.</string>
+    <string name="links_accounts">الحسابات</string>
+    <string name="links_no_accounts">لا توجد حسابات بعد. أضِف رمز Wallet، أو اضغط ربط رقم ثم الحساب، واسحب للأسفل للتحميل.</string>
+    <string name="links_none">لا توجد أرقام مرتبطة</string>
+    <string name="links_account_gone">محذوف أو مؤرشف في Wallet. اختر حسابًا آخر.</string>
+    <string name="links_defaults">الحسابات الافتراضية</string>
+    <string name="links_defaults_why">تُستخدم للرسالة التي لم يُربط رقمها.</string>
+    <string name="links_set_default">هل تريد استخدام %1$s حسابًا افتراضيًا للمرسل %2$s؟</string>
+    <string name="links_remove_default">هل تريد إزالة الحساب الافتراضي للمرسل %s؟</string>
+    <string name="links_delete">هل تريد حذف ربط الرقم %s؟</string>
+    <string name="links_affected">البطاقات المنتظرة التي ستتغير: %s</string>
+    <string name="link_edit">تعديل الربط</string>
+    <string name="link_edit_number">تعديل ربط الرقم %s</string>
+    <string name="link_delete_number">حذف ربط الرقم %s</string>
+    <string name="link_action">ربط</string>
+    <string name="link_number">ربط الرقم %s</string>
+    <string name="link_digits">آخر 4 أرقام</string>
+    <string name="link_digits_wrong">أدخل 4 أرقام بالضبط.</string>
+    <string name="link_duplicate">هذا الرقم مرتبط بالفعل بحساب %s للمرسل نفسه.</string>
+    <string name="link_account_missing">اختر حسابًا.</string>
+    <string name="link_kind">النوع</string>
+    <string name="link_debit_card">بطاقة خصم</string>
+    <string name="link_credit_card">بطاقة ائتمان</string>
+    <string name="link_account_number">رقم حساب بنكي</string>
+    <string name="link_name">الاسم (اختياري)</string>
+    <string name="link_sender">المرسل</string>
+    <string name="link_any_sender">أي مرسل</string>
 </resources>
