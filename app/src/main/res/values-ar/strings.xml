@@ -116,6 +116,16 @@
     <string name="edit_time_too_late">لا يمكن أن يتجاوز الوقت 24 ساعة من الآن.</string>
     <string name="edit_gone">لم تعد هذه البطاقة في انتظار المراجعة، فلا يمكن تعديلها.</string>
 
+    <string name="fee_title">الرسوم</string>
+    <string name="fee_add">إضافة رسوم</string>
+    <string name="fee_edit">تعديل الرسوم</string>
+    <string name="fee_hint">تُسجَّل منفصلة عن المبلغ.</string>
+    <string name="fee_separate">رسوم منفصلة</string>
+    <string name="fee_type">نوع الرسوم</string>
+    <string name="fee_value">قيمة الرسوم</string>
+    <string name="fee_missing">أدخل قيمة الرسوم.</string>
+    <string name="fee_zero">يجب أن تكون الرسوم أكبر من صفر.</string>
+
     <string name="links_title">ربط الحسابات</string>
     <string name="links_why">اربط آخر 4 أرقام من بطاقاتك وحساباتك البنكية بحساباتك في Wallet، فيُحدَّد حساب كل بطاقة جديدة تلقائيًا.</string>
     <string name="links_add">ربط رقم</string>

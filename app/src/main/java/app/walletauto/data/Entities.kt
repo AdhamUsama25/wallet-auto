@@ -19,8 +19,8 @@ enum class TransactionType {
 /** There is no "deleted" state: a deleted card is a removed row. */
 enum class CardStatus { PENDING, QUEUED, SENDING, VERIFYING, PARTIAL, FAILED }
 
-/** The card fields a user can edit by hand. */
-enum class CardField { AMOUNT, TYPE, MERCHANT, ACCOUNT, CATEGORY, LABELS, NOTE, OCCURRED_AT }
+/** What a user can edit by hand on a card. [FEE] is kept in [CardFee], so a fee type picked by hand stays picked. */
+enum class CardField { AMOUNT, TYPE, MERCHANT, ACCOUNT, CATEGORY, LABELS, NOTE, OCCURRED_AT, FEE }
 
 enum class FeeMethod { PERCENTAGE, FIXED, MANUAL }
 enum class OutboxKind { MAIN, FEE }
@@ -79,8 +79,14 @@ data class ReviewCard(
     @ColumnInfo(defaultValue = "0") val linkNumber: Boolean = false,
 )
 
-/** A card with the original text and times of its message. */
-data class PendingCard(@Embedded val card: ReviewCard, val body: String, val sentAt: Long?, val receivedAt: Long) {
+/** A card with its fee, if it has one, and the original text and times of its message. */
+data class PendingCard(
+    @Embedded val card: ReviewCard,
+    val body: String,
+    val sentAt: Long?,
+    val receivedAt: Long,
+    @Embedded("fee_") val fee: CardFee?,
+) {
     /** What `occurredAt` was before any edit by hand. */
     val messageTime get() = messageTime(sentAt, receivedAt)
 }
@@ -102,7 +108,10 @@ data class CardFee(
     val feeTypeId: Long? = null,
     val enabled: Boolean,
     val amountMinor: Long? = null,
-    /** Set by hand, whether to another value or to off, so nothing recalculates it. */
+    /**
+     * Set by hand, whether to another value or to off, so nothing recalculates it. A fee turned off keeps
+     * [amountMinor] only if that was typed.
+     */
     val isManual: Boolean = false,
 )
 

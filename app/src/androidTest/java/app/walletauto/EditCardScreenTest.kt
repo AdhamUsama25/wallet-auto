@@ -25,8 +25,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.AccountMapping
 import app.walletauto.data.CacheKind
+import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
+import app.walletauto.data.FeeMethod
+import app.walletauto.data.FeeType
 import app.walletauto.data.MappingKind
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.Rule as CardRule
@@ -105,7 +108,7 @@ class EditCardScreenTest {
             before.copy(
                 type = TransactionType.IPN_IN, amountMinor = 7_550, merchant = "Someone", accountId = "a1",
                 categoryId = "c1", labelIds = setOf("l1", "l2"), note = "My note",
-                editedFields = CardField.entries.toSet() - CardField.OCCURRED_AT,
+                editedFields = CardField.entries.toSet() - CardField.OCCURRED_AT - CardField.FEE,
             ),
             card(),
         )
@@ -287,6 +290,83 @@ class EditCardScreenTest {
         assertEquals(300L, runBlocking { db.dao().fee(cardId) }?.amountMinor)
     }
 
+    /** T4: the fee follows the unsaved amount and type until a value is typed. */
+    @Test
+    fun aTypedFeeStaysWhenTheAmountChanges() {
+        show()
+        node(R.string.fee_add).performScrollTo().assertIsOff()
+        pick(R.string.type_cc_purchase, R.string.type_ipn_out)
+        node(R.string.fee_add).assertIsOn()
+        field(R.string.fee_value).assertTextContains("1.25")
+        type(R.string.edit_amount, "3000")
+        field(R.string.fee_value).assertTextContains("3.00")
+        type(R.string.fee_value, "2.00")
+        type(R.string.edit_amount, "4000")
+        restoration.emulateSavedInstanceStateRestore()
+        field(R.string.fee_value).assertTextContains("2.00")
+        save()
+        assertEquals(CardFee(cardId, 1, enabled = true, amountMinor = 200, isManual = true), fee())
+        assertEquals(setOf(CardField.AMOUNT, CardField.TYPE, CardField.FEE), card()?.editedFields)
+
+        reopen()
+        type(R.string.edit_amount, "5000")
+        save()
+        assertEquals(-500_000L to 200L, card()?.amountMinor to fee()?.amountMinor)
+    }
+
+    @Test
+    fun anotherFeeCanBeAddedToAWithdrawalAndWrongValuesAreRefused() {
+        show { it.copy(type = TransactionType.ATM) }
+        tap(R.string.fee_add)
+        rule.onNodeWithText("Other fee").performScrollTo().assertIsDisplayed()
+        node(R.string.edit_save).performClick()
+        rule.waitForIdle()
+        node(R.string.fee_missing).assertIsDisplayed()
+        for ((value, problem) in listOf("0" to R.string.fee_zero, "-5" to R.string.edit_amount_wrong, "" to R.string.fee_missing)) {
+            type(R.string.fee_value, value)
+            field(R.string.fee_value).assertTextContains(text(problem))
+            node(R.string.edit_save).performClick()
+            rule.waitForIdle()
+            assertEquals(false, closed)
+        }
+        assertNull(fee())
+        type(R.string.fee_value, "٥٫٠٠")
+        save()
+        assertEquals(CardFee(cardId, 2, enabled = true, amountMinor = 500, isManual = true), fee())
+        assertEquals(setOf(CardField.FEE), card()?.editedFields)
+    }
+
+    @Test
+    fun aFeeTurnedOffAndOnAgainKeepsItsRow() {
+        show { it.copy(type = TransactionType.IPN_OUT) }
+        tap(R.string.fee_add)
+        tap(R.string.fee_add)
+        save()
+        assertEquals("off and on again is no change", emptySet<CardField>(), card()?.editedFields)
+        for (on in listOf(false, true)) {
+            reopen()
+            tap(R.string.fee_add)
+            save()
+            assertEquals(on, fee()?.enabled)
+        }
+        assertEquals(CardFee(cardId, 1, enabled = true, amountMinor = 125), fee())
+    }
+
+    @Test
+    fun aPickedTypeCalculatesAndADisabledOneIsNotOffered() {
+        runBlocking {
+            db.dao().insert(FeeType(name = "Disabled fee", method = FeeMethod.FIXED, fixedMinor = 1, order = 3, enabled = false))
+        }
+        show()
+        tap(R.string.fee_add)
+        rule.onNodeWithText("Other fee").performScrollTo().performClick()
+        rule.onNodeWithText("Disabled fee").assertDoesNotExist()
+        rule.onNodeWithText("InstaPay").performClick()
+        field(R.string.fee_value).assertTextContains("1.25")
+        save()
+        assertEquals(CardFee(cardId, 1, enabled = true, amountMinor = 125), fee())
+    }
+
     @Test
     fun aDeletedOrAcceptedCardIsNotBroughtBack() {
         show()
@@ -301,6 +381,7 @@ class EditCardScreenTest {
         assertNull(runBlocking { db.dao().card(queued) }?.note)
     }
 
+    private fun fee() = runBlocking { db.dao().fee(cardId) }
     private fun card() = runBlocking { db.dao().card(cardId) }
 
     private fun add(fingerprint: String, change: (ReviewCard) -> ReviewCard): Long = runBlocking {

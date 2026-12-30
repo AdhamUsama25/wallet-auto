@@ -137,7 +137,7 @@ class WalletDatabaseTest {
         db.close()
         db = WalletDatabase.open(context, NAME)
         assertEquals(saved, runBlocking { dao.card(saved.id) })
-        assertEquals(builtIn + feeType, runBlocking { dao.feeTypes() })
+        assertEquals(builtIn + feeType, runBlocking { dao.feeTypesNow() })
     }
 
     private val builtIn = listOf(
@@ -150,23 +150,23 @@ class WalletDatabaseTest {
 
     @Test
     fun builtInFeeTypesAreAddedOnceAndNeverReset() {
-        assertEquals(builtIn, runBlocking { dao.feeTypes() })
+        assertEquals(builtIn, runBlocking { dao.feeTypesNow() })
         val changed = listOf(builtIn[0].copy(name = "Mine", maxMinor = 3000, enabled = false), builtIn[1])
         runBlocking { dao.update(changed[0]) }
         db.close()
         db = WalletDatabase.open(context, NAME)
-        assertEquals(changed, runBlocking { dao.feeTypes() })
+        assertEquals(changed, runBlocking { dao.feeTypesNow() })
     }
 
     @Test
     fun theFeeCategoryIsFoundOnceTheListsHaveItAndAChoiceStays() = runBlocking {
         fun category(id: String, name: String, archived: Boolean = false) = WalletCacheItem(CacheKind.CATEGORY, id, name, null, archived)
-        suspend fun categories() = dao.feeTypes().map { it.categoryId }
+        suspend fun categories() = dao.feeTypesNow().map { it.categoryId }
         dao.replaceWalletCache(
             listOf(category("c1", "Charges"), category("old", "Charges, Fees", true), WalletCacheItem(CacheKind.LABEL, "l", "Charges, Fees")),
         )
         assertEquals("the user has to choose", listOf(null, null), categories())
-        dao.update(dao.feeTypes()[1].copy(categoryId = "mine"))
+        dao.update(dao.feeTypesNow()[1].copy(categoryId = "mine"))
         dao.replaceWalletCache(listOf(category("c2", "Charges, Fees")))
         assertEquals(listOf("c2", "mine"), categories())
         dao.replaceWalletCache(listOf(category("c3", "Charges, Fees")))
@@ -194,7 +194,7 @@ class WalletDatabaseTest {
             editedFields = setOf(CardField.ACCOUNT), linkNumber = false,
         )
         assertEquals(card, runBlocking { dao.card(3) })
-        assertEquals(builtIn.map { it.copy(categoryId = "c1") }, runBlocking { dao.feeTypes() })
+        assertEquals(builtIn.map { it.copy(categoryId = "c1") }, runBlocking { dao.feeTypesNow() })
     }
 
     private fun migrateFrom(version: Int, vararg inserts: String) {

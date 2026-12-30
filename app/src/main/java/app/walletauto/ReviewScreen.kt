@@ -59,6 +59,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.walletauto.data.CacheKind
+import app.walletauto.data.CardFee
+import app.walletauto.data.FeeType
 import app.walletauto.data.PendingCard
 import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
@@ -70,13 +72,22 @@ import java.util.TimeZone
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @HiltViewModel
-class ReviewViewModel @Inject constructor(dao: WalletDao, private val settings: Settings) : ViewModel() {
+class ReviewViewModel @Inject constructor(
+    dao: WalletDao,
+    private val settings: Settings,
+    private val enricher: CardEnricher,
+) : ViewModel() {
     /** Newest first. Null until loaded. */
     val cards = dao.pendingCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun saveFee(cardId: Long, fee: FeeDraft) = viewModelScope.launch { enricher.edit(cardId, fee) { it } }
 
     var oldestFirst by mutableStateOf(settings.oldestFirst)
         private set
@@ -98,10 +109,12 @@ fun ReviewScreen(
 ) {
     val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
     val names by viewModel.names.collectAsStateWithLifecycle()
+    val feeTypes by viewModel.feeTypes.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
     ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
     var openCard by rememberSaveable { mutableStateOf<Long?>(null) }
+    var openFee by rememberSaveable { mutableStateOf<Long?>(null) }
     var outlined by rememberSaveable { mutableStateOf<Long?>(null) }
     SideEffect {
         val index = if (cardToShow == null) -1 else cards.orEmpty().indexOfFirst { it.card.id == cardToShow }
@@ -109,6 +122,7 @@ fun ReviewScreen(
             list.requestScrollToItem(index)
             outlined = cardToShow
             openCard = null
+            openFee = null
             onCardShown()
         } else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) {
             // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
@@ -158,13 +172,26 @@ fun ReviewScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(cards, key = { it.card.id }) {
-                    CardItem(it, names, it.card.id == outlined, { open("edit/${it.card.id}") }) { openCard = it.card.id }
+                    CardItem(
+                        it, names, feeTypes, it.card.id == outlined,
+                        onEdit = { open("edit/${it.card.id}") },
+                        onFee = { openFee = it.card.id },
+                        onOpenMessage = { openCard = it.card.id },
+                    )
                 }
             }
         }
     }
 
     cards?.find { it.card.id == openCard }?.let { MessageDialog(it.body) { openCard = null } }
+    feeTypes?.let { types ->
+        cards?.find { it.card.id == openFee }?.let { item ->
+            FeeDialog(item, types, {
+                viewModel.saveFee(item.card.id, it)
+                openFee = null
+            }) { openFee = null }
+        }
+    }
 }
 
 /** The Settings screen (task 029) takes this over. */
@@ -195,8 +222,10 @@ private fun Menu(open: (route: String) -> Unit) {
 private fun CardItem(
     item: PendingCard,
     names: List<WalletCacheItem>?,
+    feeTypes: List<FeeType>?,
     outlined: Boolean,
     onEdit: () -> Unit,
+    onFee: () -> Unit,
     onOpenMessage: () -> Unit,
 ) {
     val card = item.card
@@ -224,6 +253,8 @@ private fun CardItem(
                     )
                 }
             }
+            val fee = item.fee?.takeIf { it.enabled }
+            if (fee != null) FeeLine(fee, feeTypes?.find { it.id == fee.feeTypeId }?.name, card.currency)
             if (card.merchant != null) Text(type, style = MaterialTheme.typography.bodyMedium)
             if (notUnderstood) MessageText(item.body, maxLines = 4)
             if (card.accountId == null) Text(stringResource(R.string.card_no_account), color = colors.error)
@@ -245,10 +276,32 @@ private fun CardItem(
             }
             FlowRow(Modifier.align(Alignment.End)) {
                 TextButton(onOpenMessage) { Text(stringResource(R.string.review_open_message)) }
+                TextButton(onFee) { Text(stringResource(if (fee == null) R.string.fee_add else R.string.fee_edit)) }
                 TextButton(onEdit) { Text(stringResource(R.string.review_edit)) }
             }
         }
     }
+}
+
+/** Under the amount and drawn like it, because it becomes a second record. */
+@Composable
+private fun FeeLine(fee: CardFee, name: String?, currency: String?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val label = stringResource(R.string.fee_separate)
+        Text(
+            if (name == null) label
+            else stringResource(R.string.card_detail, label, BidiFormatter.getInstance().unicodeWrap(name)),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        fee.amountMinor?.let {
+            Text(
+                displayAmount(-it, currency),
+                style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr),
+            )
+        }
+    }
+    if (fee.amountMinor == null) Text(stringResource(R.string.fee_missing), color = MaterialTheme.colorScheme.error)
 }
 
 /** One line for a field that is set, nothing for an empty one. */

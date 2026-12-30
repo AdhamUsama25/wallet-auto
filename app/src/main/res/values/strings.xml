@@ -116,6 +116,16 @@
     <string name="edit_time_too_late">The time cannot be more than 24 hours from now.</string>
     <string name="edit_gone">This card is no longer waiting for review, so it cannot be edited.</string>
 
+    <string name="fee_title">Fee</string>
+    <string name="fee_add">Add fee</string>
+    <string name="fee_edit">Edit fee</string>
+    <string name="fee_hint">Recorded separately from the amount.</string>
+    <string name="fee_separate">Separate fee</string>
+    <string name="fee_type">Fee type</string>
+    <string name="fee_value">Fee value</string>
+    <string name="fee_missing">Enter the fee.</string>
+    <string name="fee_zero">The fee must be more than zero.</string>
+
     <string name="links_title">Account links</string>
     <string name="links_why">Link the last 4 digits of your cards and bank account numbers to your Wallet accounts, and each new card gets its account by itself.</string>
     <string name="links_add">Link a number</string>

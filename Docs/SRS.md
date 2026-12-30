@@ -315,7 +315,7 @@ The Room database is the source of truth inside the app. Amounts are stored as w
 | `sender` | address, bankName, defaultAccountId, enabled | `address` is unique |
 | `wallet_cache` | Local copy of accounts, categories and labels | Refreshed from the API |
 
-`editedFields` records which fields the user edited by hand. RULE-5 and MAP-8 rely on it. FEE-3 relies on `isManual` in `card_fee`. `linkNumber` keeps the choice of MAP-4 until acceptance.
+`editedFields` records which fields the user edited by hand. RULE-5 and MAP-8 rely on it. FEE-3 relies on `isManual` in `card_fee`. `FEE` in `editedFields` keeps a fee type picked by hand, whose value still follows the amount until the user types one. `linkNumber` keeps the choice of MAP-4 until acceptance.
 
 ## Permissions, security and quality
 

@@ -321,7 +321,7 @@ class CardEnricherTest {
         runBlocking { db.dao().save(byHand) }
         edit(id, CardDraft(amount = "50000"))
         edit(id, CardDraft(type = TransactionType.ATM))
-        change { update(feeTypes()[0].copy(minMinor = 1_000)) }
+        change { update(feeTypesNow()[0].copy(minMinor = 1_000)) }
         assertEquals(-5_000_000L to byHand, card(id).amountMinor to fee(id))
     }
 
@@ -333,7 +333,7 @@ class CardEnricherTest {
         edit(id, CardDraft(type = TransactionType.IPN_OUT))
         assertEquals(125L, fee(id)?.amountMinor)
         runBlocking { db.dao().editPendingCard(id) { it.copy(status = CardStatus.QUEUED) } }
-        assertEquals(false, runBlocking { enricher.edit(id, CardDraft(amount = "9")::applyTo) })
+        assertEquals(false, runBlocking { enricher.edit(id, edit = CardDraft(amount = "9")::applyTo) })
         assertEquals(125L, fee(id)?.amountMinor)
     }
 
@@ -343,7 +343,7 @@ class CardEnricherTest {
         val accepted = transfer("1111")
         atm("3333")
         runBlocking { db.dao().editPendingCard(accepted) { it.copy(status = CardStatus.QUEUED) } }
-        val instaPay = runBlocking { db.dao().feeTypes() }[0]
+        val instaPay = runBlocking { db.dao().feeTypesNow() }[0]
         assertEquals(1, runBlocking { enricher.countAffected { update(instaPay.copy(minMinor = 700)) } })
         assertEquals("counting saves nothing", 125L, fee(pending)?.amountMinor)
         change { update(instaPay.copy(minMinor = 700)) }
@@ -355,7 +355,40 @@ class CardEnricherTest {
         assertEquals(listOf(null, null), listOf(pending, transfer("1111")).map(::fee))
     }
 
-    private fun edit(id: Long, draft: CardDraft) = assertEquals(true, runBlocking { enricher.edit(id, draft::applyTo) })
+    @Test
+    fun aFeeTypePickedByHandFollowsTheAmountUntilAValueIsTyped() {
+        val id = atm("3333")
+        val size = card(id).amountMinor!!
+        edit(id, CardDraft(fee = FeeDraft(true, 1)))
+        assertEquals(setOf(CardField.FEE), card(id).editedFields)
+        assertEquals(CardFee(id, 1, enabled = true, amountMinor = maxOf(50, -size / 1000)), fee(id))
+        edit(id, CardDraft(amount = "3000"))
+        assertEquals(300L, fee(id)?.amountMinor)
+        change { update(feeTypesNow()[0].copy(minMinor = 700)) }
+        assertEquals(700L, fee(id)?.amountMinor)
+        edit(id, CardDraft(amount = "4000", fee = FeeDraft(true, 2, "5.00")))
+        edit(id, CardDraft(amount = "9000"))
+        assertEquals(CardFee(id, 2, enabled = true, amountMinor = 500, isManual = true), fee(id))
+    }
+
+    /** The row's key is the card, so there is never a second one. */
+    @Test
+    fun aFeeTurnedOffStaysOffAndComesBackInTheSameRow() {
+        val id = transfer("1111")
+        val auto = fee(id)
+        edit(id, CardDraft(fee = auto.toDraft()))
+        assertEquals("the same fee marks nothing", emptySet<CardField>(), card(id).editedFields)
+        edit(id, CardDraft(fee = auto.toDraft().copy(on = false)))
+        edit(id, CardDraft(amount = "3000"))
+        change { update(feeTypesNow()[0].copy(minMinor = 60)) }
+        assertEquals(CardFee(id, 1, enabled = false, isManual = true), fee(id))
+        edit(id, CardDraft(fee = fee(id).toDraft().copy(on = true)))
+        assertEquals(CardFee(id, 1, enabled = true, amountMinor = 300), fee(id))
+        assertEquals(listOf(fee(id)), runBlocking { db.dao().pendingCards().first() }.map { it.fee })
+    }
+
+    private fun edit(id: Long, draft: CardDraft) =
+        assertEquals(true, runBlocking { enricher.edit(id, draft.fee, draft::applyTo) })
 
     private fun fee(id: Long) = runBlocking { db.dao().fee(id) }
 

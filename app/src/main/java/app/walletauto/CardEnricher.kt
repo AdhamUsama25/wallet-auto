@@ -18,14 +18,29 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
         recalculate(dao.pendingCardsWithSender().filter { it.card.id == cardId })
     }
 
-    /** [WalletDao.editPendingCard], with everything that depends on the edited fields following in the same transaction. */
-    suspend fun edit(cardId: Long, edit: (ReviewCard) -> ReviewCard): Boolean {
+    /**
+     * [WalletDao.editPendingCard], with the user's choice of a fee, if any, and everything that depends on the edited
+     * fields following in the same transaction.
+     */
+    suspend fun edit(cardId: Long, fee: FeeDraft? = null, edit: (ReviewCard) -> ReviewCard): Boolean {
         var saved = false
         dao.inTransaction {
             saved = dao.editPendingCard(cardId, edit)
+            if (saved && fee != null) saveFee(cardId, fee)
             if (saved) recalculate(cardId)
         }
         return saved
+    }
+
+    /** Marks the fee as edited only if it ends up different from what the app makes of it. */
+    private suspend fun saveFee(cardId: Long, draft: FeeDraft) {
+        val card = dao.card(cardId) ?: return
+        val types = dao.feeTypesNow()
+        val old = dao.fee(cardId)
+        val fee = draft.applyTo(card, types, old)
+        if (fee == null || fee == feeOf(card, types, old)) return
+        dao.save(fee)
+        dao.update(card.copy(editedFields = card.editedFields + CardField.FEE))
     }
 
     private suspend fun enrich(card: ReviewCard, sender: String, rules: List<Rule>): ReviewCard {
@@ -71,7 +86,7 @@ class CardEnricher @Inject constructor(private val dao: WalletDao) {
 
     private suspend fun recalculate(cards: List<CardWithSender>): Int {
         val rules = usableRules()
-        val feeTypes = dao.feeTypes()
+        val feeTypes = dao.feeTypesNow()
         return cards.count { (card, sender) ->
             val enriched = enrich(card, sender, rules)
             val oldFee = dao.fee(card.id)

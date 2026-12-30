@@ -80,13 +80,14 @@ class EditCardViewModel @Inject constructor(
     val card = dao.pendingCards().map { cards -> cards.filter { it.card.id == cardId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val names = dao.walletItems().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val feeTypes = dao.feeTypes().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val links = dao.links().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var saved by mutableStateOf(false)
         private set
 
     /** If the card is gone, [card] says so and nothing is saved. */
-    fun save(draft: CardDraft) = viewModelScope.launch { saved = enricher.edit(cardId, draft::applyTo) }
+    fun save(draft: CardDraft) = viewModelScope.launch { saved = enricher.edit(cardId, draft.fee, draft::applyTo) }
 }
 
 private enum class Dialog { MESSAGE, ACCOUNT, CATEGORY, LABELS, DATE, TIME }
@@ -111,6 +112,7 @@ fun EditCardScreen(
 
     val found = viewModel.card.collectAsStateWithLifecycle().value ?: return
     val names by viewModel.names.collectAsStateWithLifecycle()
+    val feeTypes = viewModel.feeTypes.collectAsStateWithLifecycle().value ?: return
     val links by viewModel.links.collectAsStateWithLifecycle()
     val item = found.firstOrNull()
     if (item == null) {
@@ -123,7 +125,12 @@ fun EditCardScreen(
     val card = item.card
     val type = draft.type ?: card.type
     val occurredAt = draft.occurredAt ?: card.occurredAt
-    val problems = if (refused > 0) draft.problems(card, System.currentTimeMillis()) else emptyMap()
+    val feeBasis = draft.feeBasis(card)
+    val untouchedFee = feeOf(feeBasis, feeTypes, item.fee)
+    val feeDraft = draft.fee ?: untouchedFee.toDraft()
+    val fee = if (draft.fee == null) untouchedFee else feeDraft.applyTo(feeBasis, feeTypes, item.fee)
+    fun problemsNow() = draft.problems(card, System.currentTimeMillis(), fee)
+    val problems = if (refused > 0) problemsNow() else emptyMap()
 
     fun change(new: CardDraft) {
         draft = new.withoutUnchanged(card)
@@ -188,6 +195,10 @@ fun EditCardScreen(
                     }
                 }
             }
+            FeeFields(
+                feeDraft, fee, type, card.currency, feeTypes, problems[CardField.FEE],
+                { change(draft.withFee(it, untouchedFee.toDraft())) }, Modifier.field(CardField.FEE),
+            )
             OutlinedTextField(
                 draft.merchant ?: card.merchant.orEmpty(),
                 { change(draft.copy(merchant = it)) },
@@ -274,7 +285,7 @@ fun EditCardScreen(
         ) {
             TextButton(onClose) { Text(stringResource(R.string.cancel)) }
             Button({
-                if (draft.problems(card, System.currentTimeMillis()).isEmpty()) viewModel.save(draft) else refused++
+                if (problemsNow().isEmpty()) viewModel.save(draft) else refused++
             }) { Text(stringResource(R.string.edit_save)) }
         }
     }

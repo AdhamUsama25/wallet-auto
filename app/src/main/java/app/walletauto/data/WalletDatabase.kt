@@ -94,7 +94,9 @@ interface WalletDao {
     suspend fun card(id: Long): ReviewCard?
 
     @Query(
-        "SELECT review_card.*, body, sentAt, receivedAt FROM review_card JOIN sms_message ON sms_message.id = smsId " +
+        "SELECT review_card.*, body, sentAt, receivedAt, cardId AS fee_cardId, feeTypeId AS fee_feeTypeId, " +
+            "enabled AS fee_enabled, card_fee.amountMinor AS fee_amountMinor, isManual AS fee_isManual " +
+            "FROM review_card JOIN sms_message ON sms_message.id = smsId LEFT JOIN card_fee ON cardId = review_card.id " +
             "WHERE status = 'PENDING' ORDER BY occurredAt DESC, review_card.id DESC",
     )
     fun pendingCards(): Flow<List<PendingCard>>
@@ -198,7 +200,11 @@ interface WalletDao {
 
     /** In the user's order. */
     @Query("SELECT * FROM fee_type ORDER BY `order`")
-    suspend fun feeTypes(): List<FeeType>
+    fun feeTypes(): Flow<List<FeeType>>
+
+    /** The same, for use inside a transaction. */
+    @Query("SELECT * FROM fee_type ORDER BY `order`")
+    suspend fun feeTypesNow(): List<FeeType>
 
     /** Only inside [app.walletauto.CardEnricher.changeAndRecalculate], like every change to a fee type. */
     @Update suspend fun update(feeType: FeeType)

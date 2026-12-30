@@ -1,5 +1,6 @@
 package app.walletauto
 
+import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.TransactionType
@@ -30,6 +31,7 @@ data class CardDraft(
     val note: String? = null,
     val occurredAt: Long? = null,
     val linkNumber: Boolean? = null,
+    val fee: FeeDraft? = null,
 ) : Serializable {
     /** A field put back to what [card] holds counts as untouched again. */
     fun withoutUnchanged(card: ReviewCard) = CardDraft(
@@ -42,7 +44,16 @@ data class CardDraft(
         note.takeIf { it != card.note.orEmpty() },
         occurredAt.takeIf { it != card.occurredAt },
         linkNumber.takeIf { it != card.linkNumber },
+        fee, // depends on more than the card: see [withFee]
     )
+
+    /** What a fee depends on, as edited so far. An amount that is not a number yet leaves the old one. */
+    fun feeBasis(card: ReviewCard) =
+        card.copy(type = type ?: card.type, amountMinor = amount?.let(::parseTyped) ?: card.amountMinor)
+
+    /** [untouched] is what the fee would be without this. Going back to it counts as untouched again. */
+    fun withFee(fee: FeeDraft, untouched: FeeDraft) =
+        copy(fee = fee.takeIf { it != untouched && (it.on || untouched.on) })
 
     /** Whether the account is one the user picked. Only then can the number be linked to it (MAP-4). */
     fun accountPicked(card: ReviewCard): Boolean {
@@ -50,8 +61,11 @@ data class CardDraft(
         return id != null && (id != card.accountId || CardField.ACCOUNT in card.editedFields)
     }
 
-    /** What stops saving: a string resource for each wrong field, in the order of the screen. */
-    fun problems(card: ReviewCard, now: Long): Map<CardField, Int> = buildMap {
+    /**
+     * What stops saving: a string resource for each wrong field, in the order of the screen. [newFee] is what [fee]
+     * comes to. A fee the user did not touch stops nothing.
+     */
+    fun problems(card: ReviewCard, now: Long, newFee: CardFee? = null): Map<CardField, Int> = buildMap {
         val understood = (type ?: card.type) != TransactionType.NOT_UNDERSTOOD
         val amount = amount ?: unsignedAmount(card)
         val minor = parseTyped(amount)
@@ -62,6 +76,7 @@ data class CardDraft(
         }
         // Without a type the amount would have no sign.
         if (!understood && amount.isNotBlank()) put(CardField.TYPE, R.string.edit_type_missing)
+        fee?.problem(newFee)?.let { put(CardField.FEE, it) }
         if (tooLong(merchant)) put(CardField.MERCHANT, R.string.edit_too_long)
         if (tooLong(note)) put(CardField.NOTE, R.string.edit_too_long)
         if ((occurredAt ?: card.occurredAt) > now + 24.hours.inWholeMilliseconds) {
@@ -69,7 +84,7 @@ data class CardDraft(
         }
     }
 
-    /** The edited card, for a draft without [problems]. Marks only the fields that end up different. */
+    /** The edited card without its [fee], for a draft without [problems]. Marks only the fields that end up different. */
     fun applyTo(card: ReviewCard): ReviewCard {
         val newType = type ?: card.type
         val oldSize = card.amountMinor?.absoluteValue

@@ -8,9 +8,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
@@ -19,9 +21,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.walletauto.data.CacheKind
+import app.walletauto.data.CardFee
 import app.walletauto.data.CardStatus
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
@@ -205,7 +209,58 @@ class ReviewScreenTest {
         rule.runOnIdle { assertEquals("edit/$id", opened) }
     }
 
-    private fun show() = rule.runOnIdle { viewModel = ReviewViewModel(db.dao(), Settings(context)) }
+    /** T3, then T4 from the card. */
+    @Test
+    fun aTransferShowsItsFeeAndAValueTypedOnTheCardStays() {
+        val id = add("SOMEONE", type = TransactionType.IPN_OUT)
+        show()
+        waitFor("-1.25 EGP")
+        node(text(R.string.fee_separate) + ": InstaPay").assertIsDisplayed()
+        node(text(R.string.fee_edit)).performClick()
+        value().assertTextContains("1.25").performTextReplacement("2.00")
+        node(text(R.string.edit_save)).performClick()
+        waitFor("-2.00 EGP")
+        runBlocking { CardEnricher(db.dao()).edit(id) { it.copy(amountMinor = -300_000) } }
+        waitFor("-3,000.00 EGP")
+        node("-2.00 EGP").assertIsDisplayed()
+    }
+
+    @Test
+    fun anotherFeeIsAddedToAWithdrawalFromTheCardThenTurnedOffAndOn() {
+        val id = add("ATM", type = TransactionType.ATM)
+        show()
+        waitFor(R.string.fee_add)
+        node(text(R.string.fee_add)).performClick()
+        for ((typed, problem) in listOf("" to R.string.fee_missing, "0" to R.string.fee_zero, "-5" to R.string.edit_amount_wrong)) {
+            value().performTextReplacement(typed)
+            node(text(R.string.edit_save)).performClick()
+            value().assertTextContains(text(problem))
+        }
+        assertNull(fee(id))
+        value().performTextReplacement("5.00")
+        node(text(R.string.edit_save)).performClick()
+        waitFor("-5.00 EGP")
+        val five = CardFee(id, 2, enabled = true, amountMinor = 500, isManual = true)
+        assertEquals(five, fee(id))
+
+        node(text(R.string.fee_edit)).performClick()
+        rule.onNode(hasText(text(R.string.fee_add)) and hasAnyAncestor(isDialog())).performClick()
+        node(text(R.string.edit_save)).performClick()
+        waitFor(R.string.fee_add)
+        rule.onNodeWithText("-5.00 EGP").assertDoesNotExist()
+        assertEquals(five.copy(enabled = false), fee(id))
+
+        node(text(R.string.fee_add)).performClick()
+        node(text(R.string.edit_save)).performClick()
+        waitFor("-5.00 EGP")
+        assertEquals(five, fee(id))
+    }
+
+    private fun value() = rule.onNode(hasText(text(R.string.fee_value)) and hasSetTextAction())
+    private fun fee(id: Long) = runBlocking { db.dao().fee(id) }
+
+    private fun show() =
+        rule.runOnIdle { viewModel = ReviewViewModel(db.dao(), Settings(context), CardEnricher(db.dao())) }
 
     /** Without a merchant the card is "not understood". */
     private fun add(
@@ -214,6 +269,7 @@ class ReviewScreenTest {
         bodyTime: Long? = null,
         body: String = "text",
         status: CardStatus = CardStatus.PENDING,
+        type: TransactionType = if (merchant == null) TransactionType.NOT_UNDERSTOOD else TransactionType.CC_PURCHASE,
     ): Long = runBlocking {
         val message = SmsMessage(
             sender = "CIB", body = body, sentAt = occurredAt, receivedAt = occurredAt, fingerprint = "$merchant $occurredAt",
@@ -221,7 +277,7 @@ class ReviewScreenTest {
         db.dao().insertIfNew(message) {
             ReviewCard(
                 smsId = it,
-                type = if (merchant == null) TransactionType.NOT_UNDERSTOOD else TransactionType.CC_PURCHASE,
+                type = type,
                 amountMinor = if (merchant == null) null else -125_000,
                 currency = "EGP",
                 merchant = merchant,
@@ -229,7 +285,7 @@ class ReviewScreenTest {
                 occurredAt = occurredAt,
                 status = status,
             )
-        }!!
+        }!!.also { CardEnricher(db.dao()).recalculate(it) }
     }
 
     private fun node(text: String) = rule.onNodeWithText(text)
