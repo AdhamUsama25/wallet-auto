@@ -9,20 +9,26 @@ import app.walletauto.data.WalletCacheItem
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.BufferedSink
 import org.json.JSONException
 import org.json.JSONObject
 import retrofit2.HttpException
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.create
+import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -42,6 +48,56 @@ interface WalletApi {
         @Query("offset") offset: Int,
         @Query("limit") limit: Int = 200, // the most the API allows
     ): Response<ResponseBody>
+
+    /** [recordResults] reads the answer. */
+    @POST("v1/api/records")
+    suspend fun createRecords(
+        @Header("Authorization") authorization: String,
+        @Body records: RecordsBody,
+        @Query("returnData") returnData: Boolean = false, // the IDs are enough, without a copy of each record
+    ): Response<ResponseBody>
+}
+
+/** Joins the [payloads] as they are: parsing them would turn the amounts into Double. */
+class RecordsBody(payloads: List<String>) : RequestBody() {
+    private val json = payloads.joinToString(",", "[", "]").toByteArray()
+
+    /** While this is false, Wallet cannot have received the records. */
+    @Volatile
+    var started = false
+        private set
+
+    override fun contentType() = "application/json".toMediaType()
+    override fun contentLength() = json.size.toLong()
+
+    /**
+     * Stops OkHttp from sending the records a second time by itself after a drop, a 408 or a 503.
+     * retryOnConnectionFailure(false) would not cover the 503, and would give up on a server's other addresses.
+     */
+    override fun isOneShot() = true
+
+    override fun writeTo(sink: BufferedSink) {
+        started = true
+        sink.write(json)
+    }
+}
+
+/** [id] is null if the record was not created. */
+data class RecordResult(val id: String?, val error: String? = null)
+
+/** One result for each of the [count] records sent, in the order they were sent. Null if the answer leaves any doubt. */
+fun recordResults(body: String, count: Int): List<RecordResult>? = try {
+    val array = JSONObject(body).getJSONArray("results")
+    val byIndex = (0 until array.length()).map(array::getJSONObject).associate { item ->
+        val id = if (item.isNull("id")) "" else item.getString("id")
+        val success = item.getBoolean("success")
+        if (success == id.isEmpty()) throw JSONException("Only a created record has an ID")
+        item.getInt("inputIndex") to
+            if (success) RecordResult(id) else RecordResult(null, item.optString("error").ifEmpty { null })
+    }
+    if (array.length() == count && byIndex.keys == (0 until count).toSet()) List(count, byIndex::getValue) else null
+} catch (_: JSONException) {
+    null
 }
 
 fun bearer(token: String) = "Bearer $token"
@@ -58,6 +114,9 @@ fun walletApi(
         client.newBuilder()
             .followRedirects(false)
             .callTimeout(30, TimeUnit.SECONDS)
+            // A new connection each time. One kept from before can be dead, for example after a change from mobile data to
+            // Wi-Fi, and records that were lost on it could not be told from records that arrived.
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .dispatcher(Dispatcher().apply { maxRequests = 1 }) // the queue: one request at a time (API-4)
             .apply { interceptors().add(0, hourlyLimit) }
             .build(),

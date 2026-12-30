@@ -88,6 +88,7 @@ class TokenViewModel @Inject constructor(
         if (result != TokenCheck.OK) return@run result.message
         if (!withContext(Dispatchers.IO) { store.save(token) }) return@run R.string.token_not_stored
         WalletListsWorker.refreshNow(context)
+        SyncWorker.start(context)
         masked = maskToken(token)
         replacing = false
         typed = ""

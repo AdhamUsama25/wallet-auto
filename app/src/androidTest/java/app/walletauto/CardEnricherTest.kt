@@ -57,7 +57,7 @@ class CardEnricherTest {
         enricher = CardEnricher(db.dao())
         val parser = SmsParser.open(context)
         messages = MessageIngest(db.dao(), enricher) { parser }
-        acceptance = Acceptance(db.dao(), enricher) { parser }
+        acceptance = Acceptance(context, db.dao(), enricher) { parser }
         runBlocking { db.dao().insert(Sender("CIB", defaultAccountId = "default")) }
     }
 

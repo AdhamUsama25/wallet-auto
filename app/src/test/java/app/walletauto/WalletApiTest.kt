@@ -2,6 +2,7 @@ package app.walletauto
 
 import app.walletauto.data.CacheKind
 import app.walletauto.data.WalletCacheItem
+import java.io.IOException
 import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -126,6 +129,95 @@ class WalletApiTest {
         assertEquals(2, server.requestCount)
         now = TimeUnit.HOURS.toNanos(1)
         assertEquals(200, code().code())
+    }
+
+    private fun create(api: WalletApi, vararg payloads: String) =
+        runBlocking { api.createRecords(bearer("made-up"), RecordsBody(payloads.toList())) }
+
+    @Test
+    fun `sends the records exactly as they were stored`() {
+        answer("{}")
+        create(api(), """{"amount":{"value":-1250.00},"note":"تحويل"}""", """{"amount":{"value":-1.25}}""")
+        val request = server.takeRequest()
+        assertEquals("POST /wallet/v1/api/records?returnData=false HTTP/1.1", request.requestLine)
+        assertEquals("Bearer made-up", request.getHeader("Authorization"))
+        assertEquals("application/json", request.getHeader("Content-Type"))
+        assertEquals("""[{"amount":{"value":-1250.00},"note":"تحويل"},{"amount":{"value":-1.25}}]""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `knows whether the records may have left the phone`() {
+        fun started(api: WalletApi): Boolean {
+            val body = RecordsBody(listOf("{}"))
+            assertThrows(IOException::class.java) { runBlocking { api.createRecords(bearer("made-up"), body) } }
+            return body.started
+        }
+        val closedPort = ServerSocket(0).use { it.localPort }
+        assertFalse("no server", started(walletApi("http://localhost:$closedPort/wallet/")))
+        assertFalse("no such name", started(walletApi("http://wallet.invalid/wallet/")))
+        val noTls = server.url("/wallet/").toString().replace("http:", "https:")
+        assertFalse("no secure connection", started(walletApi(noTls)))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertTrue("dropped before the answer", started(api()))
+    }
+
+    @Test
+    fun `every request has its own connection`() {
+        val api = api()
+        answer("{}", "{}")
+        repeat(2) { create(api, "{}") }
+        assertEquals(listOf(0, 0), List(2) { server.takeRequest().sequenceNumber })
+    }
+
+    /** OkHttp repeats a request by itself in some of these cases. */
+    @Test(timeout = 20_000)
+    fun `records are never sent twice by OkHttp itself`() {
+        val again = MockResponse().setHeader("Retry-After", "0")
+        val cases = listOf(
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST),
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_DURING_REQUEST_BODY),
+            MockResponse().setBody("x".repeat(1000)).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+            again.clone().setResponseCode(503),
+            again.clone().setResponseCode(408),
+        )
+        for (case in cases) {
+            val api = api()
+            answer("{}")
+            runBlocking { api.accounts(bearer("made-up")) }
+            server.enqueue(case)
+            val before = server.requestCount
+            // With nothing more to answer, a second request would run into the timeout of this test.
+            try {
+                assertTrue(create(api, "{}").code() in listOf(408, 503))
+            } catch (_: IOException) {
+            }
+            assertEquals(case.toString(), before + 1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `reads one result for each record`() {
+        fun read(vararg items: String, count: Int = 2) = recordResults("""{"results":[${items.joinToString(",")}]}""", count)
+        val main = """{"inputIndex":0,"success":true,"id":"r1"}"""
+        val fee = """{"inputIndex":1,"success":true,"id":"r2"}"""
+        val failed = """{"inputIndex":1,"success":false,"error":"No such category","errorType":"client_error"}"""
+
+        assertEquals(listOf(RecordResult("r1"), RecordResult("r2")), read(main, fee))
+        assertEquals("by index, not by place", listOf(RecordResult("r1"), RecordResult("r2")), read(fee, main))
+        assertEquals(listOf(RecordResult("r1"), RecordResult(null, "No such category")), read(failed, main))
+        assertEquals(listOf(RecordResult(null)), read("""{"inputIndex":0,"success":false,"id":null}""", count = 1))
+
+        assertNull("missing", read(main))
+        assertNull("repeated", read(main, main))
+        assertNull("one too many", read(main, fee, fee))
+        assertNull("out of range", read(main, fee.replace("1,", "2,")))
+        assertNull("no index", read(main, """{"success":true,"id":"r2"}"""))
+        for (id in listOf("", ""","id":null""", ""","id":""""")) {
+            assertNull("created without an ID", read(main, """{"inputIndex":1,"success":true$id}"""))
+        }
+        assertNull("failed, but with an ID", read(main, """{"inputIndex":1,"success":false,"id":"r2"}"""))
+        assertNull(read("1", "2"))
+        for (body in listOf("", "<html>", "[]", "{}", """{"results":{}}""")) assertNull(recordResults(body, 1))
     }
 
     @Test

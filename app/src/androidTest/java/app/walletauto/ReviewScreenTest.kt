@@ -331,7 +331,7 @@ class ReviewScreenTest {
     private fun show() =
         rule.runOnIdle {
             val enricher = CardEnricher(db.dao())
-            val acceptance = Acceptance(db.dao(), enricher) { SmsParser.open(context) }
+            val acceptance = Acceptance(context, db.dao(), enricher) { SmsParser.open(context) }
             viewModel = ReviewViewModel(db.dao(), Settings(context), enricher, acceptance)
         }
 

@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
 /** Finds the messages that [SmsReceiver] missed. A failed scan needs no retry: the next one covers its time too. */
 class CatchUpWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        // For a card that was accepted just before the app was killed, or that is waiting for its missing part.
+        SyncWorker.start(applicationContext)
         EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java).inboxScan().run()
         return Result.success()
     }

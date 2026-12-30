@@ -459,7 +459,7 @@ class EditCardScreenTest {
     private fun reopen() {
         rule.runOnUiThread {
             val enricher = CardEnricher(db.dao())
-            val acceptance = Acceptance(db.dao(), enricher) { SmsParser.open(context) }
+            val acceptance = Acceptance(context, db.dao(), enricher) { SmsParser.open(context) }
             viewModel = EditCardViewModel(SavedStateHandle(mapOf("cardId" to cardId)), db.dao(), enricher, acceptance)
             closed = false
         }

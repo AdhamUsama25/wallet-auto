@@ -1,5 +1,6 @@
 package app.walletauto
 
+import android.content.Context
 import app.walletauto.data.AccountMapping
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
@@ -12,16 +13,23 @@ import app.walletauto.data.ReviewCard
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import dagger.Lazy
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The user's answer to a card. Nothing reaches Wallet without [accept]. */
+/**
+ * The user's answer to a card. Nothing reaches Wallet without [accept].
+ * Accepting is not cancelled when its screen closes, or a card could be queued without [SyncWorker] being started.
+ */
 class Acceptance @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val dao: WalletDao,
     private val enricher: CardEnricher,
     // Lazy, so that injecting this on the main thread does not load the templates there.
@@ -31,24 +39,28 @@ class Acceptance @Inject constructor(
      * Puts a fixed copy of the card and its fee in the queue. Returns false, and changes nothing, if the card is
      * incomplete, deleted or already answered, so a second tap makes no second copy.
      */
-    suspend fun accept(cardId: Long): Boolean {
+    suspend fun accept(cardId: Long): Boolean = withContext(NonCancellable) {
         var accepted = false
         dao.inTransaction { accepted = queue(cardId) }
-        return accepted
+        if (accepted) SyncWorker.start(context) // only now, because the worker cannot see the card before the commit
+        accepted
     }
 
     /**
      * [CardEnricher.edit], then [accept], in one transaction. Returns whether the edit was saved. A card that is still
      * incomplete after it stays in the review list with the edit.
      */
-    suspend fun saveAndAccept(cardId: Long, fee: FeeDraft?, edit: (ReviewCard) -> ReviewCard): Boolean {
-        var saved = false
-        dao.inTransaction {
-            saved = enricher.edit(cardId, fee, edit)
-            if (saved) queue(cardId)
+    suspend fun saveAndAccept(cardId: Long, fee: FeeDraft?, edit: (ReviewCard) -> ReviewCard): Boolean =
+        withContext(NonCancellable) {
+            var saved = false
+            var accepted = false
+            dao.inTransaction {
+                saved = enricher.edit(cardId, fee, edit)
+                accepted = saved && queue(cardId)
+            }
+            if (accepted) SyncWorker.start(context)
+            saved
         }
-        return saved
-    }
 
     /** Deletes a card that is still waiting for an answer, and keeps only its hashes. */
     suspend fun reject(cardId: Long, now: Long = System.currentTimeMillis()) = dao.inTransaction {

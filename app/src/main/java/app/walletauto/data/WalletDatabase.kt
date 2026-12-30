@@ -121,6 +121,31 @@ interface WalletDao {
     /** Only inside the transaction that read the card: it writes every column. */
     @Update suspend fun update(card: ReviewCard)
 
+    /**
+     * Moves the first waiting card with an ID above [after] to SENDING, and returns it as it was before. One transaction,
+     * so two workers never get the same card.
+     */
+    @Transaction
+    suspend fun takeCardToSend(after: Long): ReviewCard? =
+        nextCardToSend(after)?.also { setStatus(it.id, CardStatus.SENDING) }
+
+    /** Only for [takeCardToSend]. */
+    @Query(
+        "SELECT * FROM review_card WHERE status IN ('QUEUED', 'PARTIAL') AND id > :after " +
+            "AND EXISTS(SELECT 1 FROM outbox_item WHERE cardId = review_card.id AND outbox_item.status != 'SENT') " +
+            "ORDER BY id LIMIT 1",
+    )
+    suspend fun nextCardToSend(after: Long): ReviewCard?
+
+    @Query("UPDATE review_card SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: Long, status: CardStatus)
+
+    /** What Wallet has not confirmed yet, the transaction before its fee. */
+    @Query("SELECT * FROM outbox_item WHERE cardId = :cardId AND status != 'SENT' ORDER BY id")
+    suspend fun itemsToSend(cardId: Long): List<OutboxItem>
+
+    @Update suspend fun update(item: OutboxItem)
+
     /** For a transaction that needs more than this class. Another call inside [block] takes part in it. */
     @Transaction
     suspend fun inTransaction(block: suspend () -> Unit) = block()
