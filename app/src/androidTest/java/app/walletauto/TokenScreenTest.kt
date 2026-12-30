@@ -40,7 +40,7 @@ class TokenScreenTest {
     val rule = createComposeRule()
 
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val store = TokenStore(context)
+    private val store = TokenStore(context, "test_token")
 
     /** The answer of the fake server, or null for no connection. The app allows no cleartext, so nothing is really sent. */
     private var answer: Int? = 200
@@ -82,7 +82,7 @@ class TokenScreenTest {
         waitFor(text(R.string.token_ok))
         waitFor(maskToken(OLD))
         assertEquals("Bearer $OLD", sent)
-        assertEquals(OLD, TokenStore(context).read())
+        assertEquals(OLD, TokenStore(context, "test_token").read())
         rule.onNode(hasText(OLD, substring = true)).assertDoesNotExist()
     }
 
@@ -118,7 +118,7 @@ class TokenScreenTest {
     @Test
     fun asksAgainWhenTheKeyIsLost() {
         assertTrue(store.save(OLD))
-        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(TOKEN_KEY)
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("wallet_test_token")
         assertNull(store.read())
         show()
         waitFor(text(R.string.token_lost))
@@ -130,7 +130,7 @@ class TokenScreenTest {
 
     @Test
     fun anotherKeyOrDamagedDataReadsAsNoToken() {
-        val prefs = context.getSharedPreferences("token", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("test_token", Context.MODE_PRIVATE)
         assertTrue(store.save(OLD))
         val old = prefs.getString("token", null)
         assertTrue(store.save(NEW)) // makes a new key
@@ -144,7 +144,7 @@ class TokenScreenTest {
     fun keepsNoPlainTextInAppStorage() {
         assertTrue(store.save(OLD))
         val files = context.dataDir.walk().filter { it.isFile }.toList()
-        assertTrue(files.any { it.name == "token.xml" })
+        assertTrue(files.any { it.name == "test_token.xml" })
         for (file in files) {
             val content = String(file.readBytes(), Charsets.ISO_8859_1)
             assertFalse(file.path, OLD in content)
@@ -153,7 +153,7 @@ class TokenScreenTest {
     }
 
     private fun show() {
-        val viewModel = TokenViewModel(store, api)
+        val viewModel = TokenViewModel(context, store, api)
         rule.setContent { TokenScreen(viewModel = viewModel) }
         rule.waitUntil(5_000) { viewModel.loaded }
     }

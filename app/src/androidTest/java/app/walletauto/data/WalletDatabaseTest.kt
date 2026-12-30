@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.math.BigDecimal
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -85,6 +86,21 @@ class WalletDatabaseTest {
 
     @Test
     fun cacheItemIsUniqueForKindAndId() = refused { dao.insert(WalletCacheItem(CacheKind.LABEL, "1", "Home")) }
+
+    @Test
+    fun walletCacheIsReplacedAsAWholeAndHidesArchived() = runBlocking {
+        val archived = WalletCacheItem(CacheKind.ACCOUNT, "a2", "Old", archived = true)
+        dao.replaceWalletCache(listOf(WalletCacheItem(CacheKind.ACCOUNT, "a1", "CIB", "EGP"), archived))
+        assertEquals(listOf("a1"), dao.choices(CacheKind.ACCOUNT).first().map { it.id })
+
+        assertThrows(SQLiteConstraintException::class.java) {
+            runBlocking { dao.replaceWalletCache(listOf(archived, archived)) }
+        }
+        assertEquals(listOf("a1"), dao.choices(CacheKind.ACCOUNT).first().map { it.id })
+
+        dao.replaceWalletCache(listOf(WalletCacheItem(CacheKind.ACCOUNT, "a3", "Cash")))
+        assertEquals(listOf("a3"), dao.choices(CacheKind.ACCOUNT).first().map { it.id })
+    }
 
     @Test
     fun deletingCardRemovesEverythingItOwnsAndNothingElse() {

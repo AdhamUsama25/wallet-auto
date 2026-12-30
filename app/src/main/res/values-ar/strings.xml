@@ -74,4 +74,10 @@
     <string name="token_syncing">ما زال Wallet يجري المزامنة الأولى، فلم يمكن التحقق من الرمز. حاول مرة أخرى بعد بضع دقائق.</string>
     <string name="token_no_connection">تعذر الوصول إلى Wallet. تحقق من اتصالك بالإنترنت وحاول مرة أخرى.</string>
     <string name="token_error">رد Wallet بخطأ غير متوقع. حاول مرة أخرى لاحقًا.</string>
+    <string name="token_missing">لا يوجد رمز Wallet محفوظ. أضِفه من شاشة رمز Wallet.</string>
+    <string name="pick_account">اختر حسابًا</string>
+    <string name="pick_category">اختر تصنيفًا</string>
+    <string name="pick_labels">اختر الوسوم</string>
+    <string name="picker_done">تم</string>
+    <string name="picker_empty">لا يوجد شيء هنا بعد. اسحب للأسفل للتحميل من Wallet.</string>
 </resources>

@@ -69,5 +69,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         CatchUpWorker.start(this)
+        WalletListsWorker.startDaily(this)
     }
 }

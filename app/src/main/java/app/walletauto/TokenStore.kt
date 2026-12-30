@@ -17,7 +17,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val KEYSTORE = "AndroidKeyStore"
-const val TOKEN_KEY = "wallet_token"
 private const val IV_BYTES = 12
 
 /**
@@ -26,8 +25,12 @@ private const val IV_BYTES = 12
  * Slow enough to keep off the main thread. One instance, so that no read falls between a new key and its token.
  */
 @Singleton
-class TokenStore @Inject constructor(@ApplicationContext context: Context) {
-    private val prefs = context.getSharedPreferences("token", Context.MODE_PRIVATE)
+class TokenStore(context: Context, name: String) {
+    @Inject constructor(@ApplicationContext context: Context) : this(context, "token")
+
+    /** The tests use another [name], so that no background refresh sends their made-up token to Wallet. */
+    private val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private val keyName = "wallet_$name"
 
     /** True with [read] null means that the token was saved but its key is lost. */
     val exists get() = "token" in prefs
@@ -37,7 +40,7 @@ class TokenStore @Inject constructor(@ApplicationContext context: Context) {
     fun read(): String? = try {
         prefs.getString("token", null)?.let { stored ->
             val bytes = Base64.decode(stored, Base64.NO_WRAP)
-            KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(TOKEN_KEY, null)?.let { key ->
+            KeyStore.getInstance(KEYSTORE).apply { load(null) }.getKey(keyName, null)?.let { key ->
                 val cipher = cipher()
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, IV_BYTES))
                 String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES))
@@ -57,7 +60,7 @@ class TokenStore @Inject constructor(@ApplicationContext context: Context) {
     fun save(token: String): Boolean = try {
         val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
             init(
-                KeyGenParameterSpec.Builder(TOKEN_KEY, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(keyName, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)

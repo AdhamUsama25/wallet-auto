@@ -59,6 +59,7 @@ interface WalletDao {
     @Insert suspend fun insert(rule: Rule): Long
     @Insert suspend fun insert(sender: Sender)
     @Insert suspend fun insert(item: WalletCacheItem)
+    @Insert suspend fun insert(items: List<WalletCacheItem>)
 
     @Query("SELECT * FROM review_card WHERE id = :id")
     suspend fun card(id: Long): ReviewCard?
@@ -123,6 +124,20 @@ interface WalletDao {
     /** Only for [deleteCard]: on its own it leaves no hashes, so a scan would bring the card back. */
     @Query("DELETE FROM sms_message WHERE id = (SELECT smsId FROM review_card WHERE id = :cardId)")
     suspend fun deleteMessageOf(cardId: Long)
+
+    /** What a picker offers. The archived ones stay in the table, so that an old link can still show its name. */
+    @Query("SELECT * FROM wallet_cache WHERE kind = :kind AND NOT archived ORDER BY name COLLATE NOCASE")
+    fun choices(kind: CacheKind): Flow<List<WalletCacheItem>>
+
+    @Transaction
+    suspend fun replaceWalletCache(items: List<WalletCacheItem>) {
+        clearWalletCache()
+        insert(items)
+    }
+
+    /** Only for [replaceWalletCache]. */
+    @Query("DELETE FROM wallet_cache")
+    suspend fun clearWalletCache()
 
     @Query("DELETE FROM processed_fingerprint WHERE processedAt < :time")
     suspend fun deleteHashesBefore(time: Long)

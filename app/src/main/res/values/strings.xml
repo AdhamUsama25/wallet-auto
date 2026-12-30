@@ -74,4 +74,10 @@
     <string name="token_syncing">Wallet is still doing its first sync, so the token could not be checked. Try again in a few minutes.</string>
     <string name="token_no_connection">Could not reach Wallet. Check your internet connection and try again.</string>
     <string name="token_error">Wallet answered with an unexpected error. Try again later.</string>
+    <string name="token_missing">There is no saved Wallet token. Add it on the Wallet token screen.</string>
+    <string name="pick_account">Choose an account</string>
+    <string name="pick_category">Choose a category</string>
+    <string name="pick_labels">Choose labels</string>
+    <string name="picker_done">Done</string>
+    <string name="picker_empty">Nothing here yet. Pull down to load it from Wallet.</string>
 </resources>

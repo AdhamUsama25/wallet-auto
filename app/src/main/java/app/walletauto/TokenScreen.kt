@@ -1,5 +1,6 @@
 package app.walletauto
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -34,13 +35,18 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @HiltViewModel
-class TokenViewModel @Inject constructor(private val store: TokenStore, private val api: WalletApi) : ViewModel() {
+class TokenViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val store: TokenStore,
+    private val api: WalletApi,
+) : ViewModel() {
     var loaded by mutableStateOf(false)
         private set
 
@@ -81,6 +87,7 @@ class TokenViewModel @Inject constructor(private val store: TokenStore, private 
         val result = api.check(token)
         if (result != TokenCheck.OK) return@run result.message
         if (!withContext(Dispatchers.IO) { store.save(token) }) return@run R.string.token_not_stored
+        WalletListsWorker.refreshNow(context)
         masked = maskToken(token)
         replacing = false
         typed = ""
