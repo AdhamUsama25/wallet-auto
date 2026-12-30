@@ -28,6 +28,11 @@ fun normalize(text: String): String = text
 
 /** SHA-256 in hex. [sentAt] is epoch milliseconds, and [normalizedText] comes from [normalize]. */
 fun fingerprint(sender: String, sentAt: Long, normalizedText: String): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest("$sender\n$sentAt\n$normalizedText".toByteArray())
-        .toHexString()
+    sha256("$sender\n$sentAt\n$normalizedText")
+
+/** SMS-11: identifies a reference number within one sender, account (its last four digits) and direction. */
+fun refHash(sender: String, last4: String?, moneyOut: Boolean, refNumber: String): String =
+    sha256("ref\n$sender\n${last4.orEmpty()}\n${if (moneyOut) "out" else "in"}\n$refNumber")
+
+private fun sha256(text: String): String =
+    MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()

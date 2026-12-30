@@ -304,8 +304,8 @@ The Room database is the source of truth inside the app. Amounts are stored as w
 
 | Table | Main fields | Constraints |
 | --- | --- | --- |
-| `sms_message` | id, sender, body, sentAt, receivedAt, fingerprint | `fingerprint` is unique. Deleted with its card |
-| `processed_fingerprint` | hash, processedAt | Holds no message data. Deleted after 30 days |
+| `sms_message` | id, sender, body, sentAt, receivedAt, fingerprint, refHash | `fingerprint` and `refHash` are unique. Deleted with its card |
+| `processed_fingerprint` | hash, processedAt | Holds no message data. Deleted after 30 days, once the next scan cannot reach the message |
 | `review_card` | id, smsId, type, amountMinor, currency, merchant, last4, refNumber, bodyTime, accountId, categoryId, labelIds, note, occurredAt, status, editedFields | One card per message |
 | `card_fee` | cardId, feeTypeId, enabled, amountMinor, isManual | One row per card |
 | `fee_type` | id, name, method, rate, fixedMinor, minMinor, maxMinor, autoForTypes, categoryId, labelIds, order, enabled | `method` is percentage, fixed or manual |

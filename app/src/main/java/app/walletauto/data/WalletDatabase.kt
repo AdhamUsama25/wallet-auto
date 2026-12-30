@@ -1,12 +1,14 @@
 package app.walletauto.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import dagger.Module
@@ -19,7 +21,8 @@ import javax.inject.Singleton
 import org.json.JSONArray
 
 @Database(
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(1, 2)], // adds sms_message.refHash
     entities = [
         SmsMessage::class, ProcessedFingerprint::class, ReviewCard::class, CardFee::class, FeeType::class,
         OutboxItem::class, AccountMapping::class, Rule::class, Sender::class, WalletCacheItem::class,
@@ -61,9 +64,47 @@ interface WalletDao {
     @Query("SELECT * FROM fee_type ORDER BY `order`")
     suspend fun feeTypes(): List<FeeType>
 
-    /** Deletes the message; the cascades take the card, fee and outbox items in the same transaction. */
+    @Query("SELECT EXISTS(SELECT 1 FROM sender WHERE address = :address AND enabled)")
+    suspend fun isChosenSender(address: String): Boolean
+
+    /** Whether any of [hashes] belongs to a current card or a deleted one. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM sms_message WHERE fingerprint IN (:hashes) OR refHash IN (:hashes)) " +
+            "OR EXISTS(SELECT 1 FROM processed_fingerprint WHERE hash IN (:hashes))",
+    )
+    suspend fun isKnown(hashes: List<String>): Boolean
+
+    /**
+     * Saves a message with its card and returns the card ID, or null if the message is a duplicate.
+     * [card] makes the card from the new message ID. Transactions run one at a time, so two calls
+     * cannot both pass the check, and the unique indices would stop them if they did.
+     */
+    @Transaction
+    suspend fun insertIfNew(message: SmsMessage, card: (Long) -> ReviewCard): Long? =
+        if (isKnown(listOfNotNull(message.fingerprint, message.refHash))) null else insert(card(insert(message)))
+
+    /** Deletes the card with its message, fee and outbox items, and keeps only the message's hashes. */
+    @Transaction
+    suspend fun deleteCard(cardId: Long, now: Long) {
+        keepHashes(cardId, now)
+        deleteMessageOf(cardId)
+    }
+
+    /** Only for [deleteCard]. */
+    @Query(
+        "INSERT OR IGNORE INTO processed_fingerprint (hash, processedAt) " +
+            "SELECT fingerprint, :now FROM sms_message WHERE id = (SELECT smsId FROM review_card WHERE id = :cardId) " +
+            "UNION SELECT refHash, :now FROM sms_message " +
+            "WHERE id = (SELECT smsId FROM review_card WHERE id = :cardId) AND refHash IS NOT NULL",
+    )
+    suspend fun keepHashes(cardId: Long, now: Long)
+
+    /** Only for [deleteCard]: on its own it leaves no hashes, so a scan would bring the card back. */
     @Query("DELETE FROM sms_message WHERE id = (SELECT smsId FROM review_card WHERE id = :cardId)")
-    suspend fun deleteCard(cardId: Long)
+    suspend fun deleteMessageOf(cardId: Long)
+
+    @Query("DELETE FROM processed_fingerprint WHERE processedAt < :time")
+    suspend fun deleteHashesBefore(time: Long)
 }
 
 class Converters {

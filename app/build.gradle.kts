@@ -31,6 +31,7 @@ android {
                 resources.directories.addAll(listOf("src/sharedTest/resources", "src/main/assets"))
             }
         }
+        getByName("androidTest").resources.directories.add("schemas") // for the migration test
     }
 }
 

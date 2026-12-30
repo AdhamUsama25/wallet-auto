@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -35,6 +37,13 @@ class WalletDatabaseTest {
 
     @Test
     fun fingerprintIsUnique() = refused { dao.insert(message("a")) }
+
+    @Test
+    fun refHashIsUniqueWhenPresent() {
+        runBlocking { repeat(2) { dao.insert(message("none $it")) } }
+        var next = 0
+        refused { dao.insert(message("ref ${next++}").copy(refHash = "r")) }
+    }
 
     @Test
     fun processedHashIsUnique() = refused { dao.insert(ProcessedFingerprint("h", 1)) }
@@ -87,7 +96,7 @@ class WalletDatabaseTest {
                 dao.insert(OutboxItem(cardId = id, kind = OutboxKind.MAIN, payload = "{}"))
                 dao.insert(OutboxItem(cardId = id, kind = OutboxKind.FEE, payload = "{}"))
             }
-            dao.deleteCard(doomed)
+            dao.deleteCard(doomed, now = 5)
         }
         assertEquals(listOf(1, 1, 1, 2), listOf("sms_message", "review_card", "card_fee", "outbox_item").map(::count))
         assertEquals(kept, runBlocking { dao.card(kept) }?.id)
@@ -114,6 +123,31 @@ class WalletDatabaseTest {
         assertEquals(saved, runBlocking { dao.card(saved.id) })
         assertEquals(listOf(feeType), runBlocking { dao.feeTypes() })
     }
+
+    /** Room checks the migrated tables against the current schema when it opens the file. */
+    @Test
+    fun migratesFromVersion1() {
+        db.close()
+        context.deleteDatabase(NAME)
+        val schema = javaClass.classLoader!!.getResource("app.walletauto.data.WalletDatabase/1.json")!!.readText()
+            .let { JSONObject(it).getJSONObject("database") }
+        context.openOrCreateDatabase(NAME, Context.MODE_PRIVATE, null).use { old ->
+            for (table in schema.getJSONArray("entities").objects()) {
+                val statements = listOf(table) + (table.optJSONArray("indices")?.objects().orEmpty())
+                statements.forEach { old.execSQL(it.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName"))) }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            (0 until setup.length()).forEach { old.execSQL(setup.getString(it)) }
+            old.execSQL("INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a')")
+            old.execSQL("INSERT INTO sender VALUES ('CIB', NULL, NULL, 1)")
+            old.version = 1
+        }
+        db = WalletDatabase.open(context, NAME)
+        assertEquals("7", firstValue("SELECT id FROM sms_message WHERE fingerprint = 'a' AND refHash IS NULL"))
+        assertEquals(true, runBlocking { dao.isChosenSender("CIB") })
+    }
+
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)
 
     /** 2 is FULL: every commit reaches the disk before the write returns. */
     @Test

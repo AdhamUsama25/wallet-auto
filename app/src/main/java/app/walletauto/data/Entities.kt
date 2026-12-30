@@ -26,7 +26,7 @@ enum class MappingKind { DEBIT_CARD, CREDIT_CARD, ACCOUNT_NUMBER }
 enum class RuleOperator { EQUALS, CONTAINS, STARTS_WITH, REGEX }
 enum class CacheKind { ACCOUNT, CATEGORY, LABEL }
 
-@Entity(tableName = "sms_message", indices = [Index("fingerprint", unique = true)])
+@Entity(tableName = "sms_message", indices = [Index("fingerprint", unique = true), Index("refHash", unique = true)])
 data class SmsMessage(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val sender: String,
@@ -34,9 +34,14 @@ data class SmsMessage(
     val sentAt: Long?,
     val receivedAt: Long,
     val fingerprint: String,
+    /**
+     * From [app.walletauto.refHash]. Kept here because the user can edit the card's type, and with it
+     * the direction. Null without a reference number, and SQLite allows any number of nulls.
+     */
+    val refHash: String? = null,
 )
 
-/** What remains of a deleted card, so a later scan does not bring it back. */
+/** What remains of a deleted card, so a later scan does not bring it back: a fingerprint or a `refHash`. */
 @Entity(tableName = "processed_fingerprint")
 data class ProcessedFingerprint(@PrimaryKey val hash: String, val processedAt: Long)
 
