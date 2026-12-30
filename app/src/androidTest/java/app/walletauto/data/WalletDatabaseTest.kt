@@ -1,0 +1,148 @@
+package app.walletauto.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.math.BigDecimal
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+private const val NAME = "test.db"
+
+@RunWith(AndroidJUnit4::class)
+class WalletDatabaseTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var db: WalletDatabase
+    private val dao get() = db.dao()
+
+    @Before
+    fun open() {
+        context.deleteDatabase(NAME)
+        db = WalletDatabase.open(context, NAME)
+    }
+
+    @After
+    fun close() {
+        db.close()
+        context.deleteDatabase(NAME)
+    }
+
+    @Test
+    fun fingerprintIsUnique() = refused { dao.insert(message("a")) }
+
+    @Test
+    fun processedHashIsUnique() = refused { dao.insert(ProcessedFingerprint("h", 1)) }
+
+    @Test
+    fun oneCardPerMessage() {
+        val smsId = runBlocking { dao.insert(message("a")) }
+        refused { dao.insert(card(smsId)) }
+    }
+
+    @Test
+    fun oneFeePerCard() {
+        val cardId = newCard("a")
+        refused { dao.insert(CardFee(cardId, enabled = true)) }
+    }
+
+    @Test
+    fun oneOutboxItemPerCardAndKind() {
+        val cardId = newCard("a")
+        refused { dao.insert(OutboxItem(cardId = cardId, kind = OutboxKind.MAIN, payload = "{}")) }
+        runBlocking { dao.insert(OutboxItem(cardId = cardId, kind = OutboxKind.FEE, payload = "{}")) }
+    }
+
+    @Test
+    fun linkIsUniqueForSenderAndDigits() {
+        refused { dao.insert(link("CIB")) }
+        runBlocking { dao.insert(link("NBE")) }
+    }
+
+    @Test
+    fun linkWithoutSenderIsUniqueForDigits() =
+        refused { dao.insert(AccountMapping(kind = MappingKind.DEBIT_CARD, digits = "1111", accountId = "x")) }
+
+    @Test
+    fun ruleOrderIsUnique() = refused { dao.insert(Rule(order = 1)) }
+
+    @Test
+    fun senderAddressIsUnique() = refused { dao.insert(Sender("CIB")) }
+
+    @Test
+    fun cacheItemIsUniqueForKindAndId() = refused { dao.insert(WalletCacheItem(CacheKind.LABEL, "1", "Home")) }
+
+    @Test
+    fun deletingCardRemovesEverythingItOwnsAndNothingElse() {
+        val doomed = newCard("a")
+        val kept = newCard("b")
+        runBlocking {
+            for (id in listOf(doomed, kept)) {
+                dao.insert(CardFee(id, enabled = true, amountMinor = 50))
+                dao.insert(OutboxItem(cardId = id, kind = OutboxKind.MAIN, payload = "{}"))
+                dao.insert(OutboxItem(cardId = id, kind = OutboxKind.FEE, payload = "{}"))
+            }
+            dao.deleteCard(doomed)
+        }
+        assertEquals(listOf(1, 1, 1, 2), listOf("sms_message", "review_card", "card_fee", "outbox_item").map(::count))
+        assertEquals(kept, runBlocking { dao.card(kept) }?.id)
+    }
+
+    @Test
+    fun valuesSurviveReopening() {
+        val feeType = FeeType(
+            id = 1, name = "InstaPay", method = FeeMethod.PERCENTAGE, rate = BigDecimal("0.1"),
+            minMinor = 50, maxMinor = 2000, autoForTypes = setOf(TransactionType.IPN_OUT), order = 1,
+        )
+        val saved = runBlocking {
+            dao.insert(feeType)
+            val card = card(dao.insert(message("a"))).copy(
+                amountMinor = -125_075,
+                labelIds = setOf("x,1", "y\"2"),
+                status = CardStatus.QUEUED,
+                editedFields = setOf(CardField.AMOUNT, CardField.NOTE),
+            )
+            card.copy(id = dao.insert(card))
+        }
+        db.close()
+        db = WalletDatabase.open(context, NAME)
+        assertEquals(saved, runBlocking { dao.card(saved.id) })
+        assertEquals(listOf(feeType), runBlocking { dao.feeTypes() })
+    }
+
+    /** 2 is FULL: every commit reaches the disk before the write returns. */
+    @Test
+    fun commitsAreDurable() {
+        assertEquals("truncate", pragma("journal_mode"))
+        assertEquals("2", pragma("synchronous"))
+    }
+
+    /** Runs the insert twice: the first must work, the second must be refused. */
+    private fun refused(insert: suspend () -> Unit) {
+        runBlocking { insert() }
+        assertThrows(SQLiteConstraintException::class.java) { runBlocking { insert() } }
+    }
+
+    private fun message(fingerprint: String) =
+        SmsMessage(sender = "CIB", body = "text", sentAt = 1, receivedAt = 2, fingerprint = fingerprint)
+
+    private fun card(smsId: Long) = ReviewCard(smsId = smsId, type = TransactionType.IPN_OUT, occurredAt = 1)
+
+    private fun link(sender: String) =
+        AccountMapping(sender = sender, kind = MappingKind.DEBIT_CARD, digits = "1111", accountId = "x")
+
+    private fun newCard(fingerprint: String): Long =
+        runBlocking { dao.insert(card(dao.insert(message(fingerprint)))) }
+
+    private fun count(table: String): Int = firstValue("SELECT COUNT(*) FROM $table").toInt()
+
+    private fun pragma(name: String): String = firstValue("PRAGMA $name")
+
+    private fun firstValue(sql: String): String =
+        db.openHelper.writableDatabase.query(sql).use { it.moveToFirst(); it.getString(0) }
+}

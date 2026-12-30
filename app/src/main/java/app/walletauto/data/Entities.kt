@@ -1,0 +1,164 @@
+package app.walletauto.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import java.math.BigDecimal
+
+// Every `...Minor` field is whole piasters. Every `...At` and `...Time` field is epoch milliseconds, UTC.
+// Enums are stored by name, so renaming a value needs a migration.
+
+enum class TransactionType {
+    IPN_OUT, IPN_IN, CC_PURCHASE, CC_REFUND, DEBIT_PURCHASE, DEBIT_REFUND, ATM, NOT_UNDERSTOOD
+}
+
+/** There is no "deleted" state: a deleted card is a removed row. */
+enum class CardStatus { PENDING, QUEUED, SENDING, VERIFYING, PARTIAL, FAILED }
+
+/** The card fields a user can edit by hand. */
+enum class CardField { AMOUNT, TYPE, MERCHANT, ACCOUNT, CATEGORY, LABELS, NOTE, OCCURRED_AT }
+
+enum class FeeMethod { PERCENTAGE, FIXED, MANUAL }
+enum class OutboxKind { MAIN, FEE }
+enum class OutboxStatus { QUEUED, SENT, FAILED }
+enum class MappingKind { DEBIT_CARD, CREDIT_CARD, ACCOUNT_NUMBER }
+enum class RuleOperator { EQUALS, CONTAINS, STARTS_WITH, REGEX }
+enum class CacheKind { ACCOUNT, CATEGORY, LABEL }
+
+@Entity(tableName = "sms_message", indices = [Index("fingerprint", unique = true)])
+data class SmsMessage(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sender: String,
+    val body: String,
+    val sentAt: Long?,
+    val receivedAt: Long,
+    val fingerprint: String,
+)
+
+/** What remains of a deleted card, so a later scan does not bring it back. */
+@Entity(tableName = "processed_fingerprint")
+data class ProcessedFingerprint(@PrimaryKey val hash: String, val processedAt: Long)
+
+/** Owned by its message: deleting the message deletes the card, then its fee and outbox items. */
+@Entity(
+    tableName = "review_card",
+    foreignKeys = [
+        ForeignKey(SmsMessage::class, ["id"], ["smsId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("smsId", unique = true)],
+)
+data class ReviewCard(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val smsId: Long,
+    val type: TransactionType,
+    /** Signed: negative for money out. Null until a "not understood" card is completed. */
+    val amountMinor: Long? = null,
+    val currency: String? = null,
+    val merchant: String? = null,
+    val last4: String? = null,
+    val refNumber: String? = null,
+    /** The time written inside the message text. */
+    val bodyTime: Long? = null,
+    val accountId: String? = null,
+    val categoryId: String? = null,
+    val labelIds: Set<String> = emptySet(),
+    val note: String? = null,
+    val occurredAt: Long,
+    val status: CardStatus = CardStatus.PENDING,
+    val editedFields: Set<CardField> = emptySet(),
+)
+
+@Entity(
+    tableName = "card_fee",
+    foreignKeys = [
+        ForeignKey(ReviewCard::class, ["id"], ["cardId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class CardFee(
+    @PrimaryKey val cardId: Long,
+    /** Null when the user typed a value without picking a type. */
+    val feeTypeId: Long? = null,
+    val enabled: Boolean,
+    val amountMinor: Long? = null,
+    val isManual: Boolean = false,
+)
+
+@Entity(tableName = "fee_type")
+data class FeeType(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val method: FeeMethod,
+    /** In percent: 0.1 means 0.1%. */
+    val rate: BigDecimal? = null,
+    val fixedMinor: Long? = null,
+    val minMinor: Long? = null,
+    val maxMinor: Long? = null,
+    val autoForTypes: Set<TransactionType> = emptySet(),
+    val categoryId: String? = null,
+    val labelIds: Set<String> = emptySet(),
+    val order: Int,
+    val enabled: Boolean = true,
+)
+
+@Entity(
+    tableName = "outbox_item",
+    foreignKeys = [
+        ForeignKey(ReviewCard::class, ["id"], ["cardId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("cardId", "kind", unique = true)],
+)
+data class OutboxItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cardId: Long,
+    val kind: OutboxKind,
+    val payload: String,
+    val status: OutboxStatus = OutboxStatus.QUEUED,
+    val walletRecordId: String? = null,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+)
+
+@Entity(tableName = "account_mapping", indices = [Index("sender", "digits", unique = true)])
+data class AccountMapping(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Empty for any sender, never null: SQLite would let two null senders share the same digits. */
+    val sender: String = "",
+    val kind: MappingKind,
+    val digits: String,
+    val label: String? = null,
+    val accountId: String,
+)
+
+@Entity(tableName = "rule", indices = [Index("order", unique = true)])
+data class Rule(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val order: Int,
+    /** Null, like [pattern], when the rule depends on [transactionType] alone. */
+    val operator: RuleOperator? = null,
+    val pattern: String? = null,
+    val transactionType: TransactionType? = null,
+    val categoryId: String? = null,
+    val labelIds: Set<String> = emptySet(),
+    val noteTemplate: String? = null,
+    val enabled: Boolean = true,
+)
+
+@Entity(tableName = "sender")
+data class Sender(
+    @PrimaryKey val address: String,
+    val bankName: String? = null,
+    val defaultAccountId: String? = null,
+    val enabled: Boolean = true,
+)
+
+/** Local copy of Wallet's accounts, categories and labels. */
+@Entity(tableName = "wallet_cache", primaryKeys = ["kind", "id"])
+data class WalletCacheItem(
+    val kind: CacheKind,
+    val id: String,
+    val name: String,
+    /** Accounts only. */
+    val currency: String? = null,
+    val archived: Boolean = false,
+)
