@@ -33,4 +33,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Also runs when the user returns to an app that was still open. */
+    override fun onStart() {
+        super.onStart()
+        CatchUpWorker.start(this)
+    }
 }
