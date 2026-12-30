@@ -137,6 +137,17 @@ interface WalletDao {
     )
     suspend fun nextCardToSend(after: Long): ReviewCard?
 
+    /** Only while nothing is being sent: whatever is still SENDING then was interrupted. */
+    @Query("UPDATE review_card SET status = 'VERIFYING' WHERE status = 'SENDING'")
+    suspend fun verifyInterruptedCards()
+
+    @Query("SELECT * FROM review_card WHERE status = 'VERIFYING' ORDER BY id")
+    suspend fun cardsToVerify(): List<ReviewCard>
+
+    /** The Wallet records that are known to belong to an item. */
+    @Query("SELECT walletRecordId FROM outbox_item WHERE walletRecordId IS NOT NULL")
+    suspend fun confirmedRecordIds(): List<String>
+
     @Query("UPDATE review_card SET status = :status WHERE id = :id")
     suspend fun setStatus(id: Long, status: CardStatus)
 

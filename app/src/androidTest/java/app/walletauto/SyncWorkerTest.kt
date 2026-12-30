@@ -15,9 +15,12 @@ import java.time.temporal.ChronoUnit
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -50,6 +53,7 @@ class SyncWorkerTest {
     private lateinit var acceptance: Acceptance
     private lateinit var messages: MessageIngest
     private lateinit var sender: RecordSender
+    private lateinit var client: OkHttpClient
 
     /** The body of every request. */
     private val requests = Collections.synchronizedList(mutableListOf<String>())
@@ -57,6 +61,15 @@ class SyncWorkerTest {
     private var unreachable = 0
     private var reachable = true
     private var wallet: (JSONArray) -> Pair<Int, String> = ::createAll
+
+    /** What Wallet has recorded, for [searches]. */
+    private val recorded = Collections.synchronizedList(mutableListOf<JSONObject>())
+    private var lastId = 0
+    private var search: () -> Response.Builder = ::findAll
+    private val searches = Collections.synchronizedList(mutableListOf<Long>())
+    /** Seconds on a clock that only [RecordSender] moves, by waiting. */
+    @Volatile private var clock = 0L
+    private val sentAt = Collections.synchronizedList(mutableListOf<Long>())
 
     private val twoDaysAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)
     private var sent = twoDaysAgo
@@ -70,20 +83,27 @@ class SyncWorkerTest {
         val parser = SmsParser.open(context)
         messages = MessageIngest(db.dao(), enricher) { parser }
         acceptance = Acceptance(context, db.dao(), enricher) { parser }
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+        client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
-            assertEquals("POST /wallet/v1/api/records", "${request.method} ${request.url.encodedPath}")
+            assertEquals("/wallet/v1/api/records", request.url.encodedPath)
             if (!reachable) {
                 unreachable++
                 throw IOException("no connection")
             }
+            if (request.method == "GET") {
+                searches.add(clock)
+                assertEquals("a1", request.url.queryParameter("accountId"))
+                return@addInterceptor search().request(request).protocol(Protocol.HTTP_1_1).message("").build()
+            }
+            assertEquals("POST", request.method)
+            sentAt.add(clock)
             val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
             requests.add(body)
             val (code, answer) = wallet(JSONArray(body))
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("")
                 .body(answer.toResponseBody()).build()
         }.build()
-        sender = RecordSender(walletApi(client = client), store, db.dao())
+        sender = RecordSender(walletApi(client = client), store, db.dao()) { clock += it.inWholeSeconds }
         runBlocking { db.dao().insert(Sender("CIB", defaultAccountId = "a1")) }
     }
 
@@ -130,14 +150,14 @@ class SyncWorkerTest {
     @Test
     fun afterAFailedFeeOnlyTheFeeIsSentAgain() {
         val id = accepted()
-        answer(207, FEE_FAILED, MAIN)
+        results(207, FEE_FAILED, MAIN)
         assertEquals(false, send())
         assertEquals(CardStatus.PARTIAL, status(id))
         assertEquals(listOf("MAIN SENT r1 null", "FEE FAILED null internal"), items(id))
         assertEquals(1, count("sms_message"))
 
         // A refusal must not make it forget what is already recorded.
-        answer(429)
+        results(429)
         assertEquals(true, send())
         assertEquals(CardStatus.PARTIAL, status(id))
 
@@ -152,7 +172,7 @@ class SyncWorkerTest {
     @Test
     fun afterAFailedTransactionOnlyTheTransactionIsSentAgain() {
         accepted()
-        answer(207, """{"inputIndex":0,"success":false,"error":"no"}""", FEE)
+        results(207, """{"inputIndex":0,"success":false,"error":"no"}""", FEE)
         send()
         wallet = ::createAll
         send()
@@ -161,9 +181,9 @@ class SyncWorkerTest {
         assertEquals(0, count("review_card"))
     }
 
-    /** Wallet may have recorded these, so until it is asked (task 023) they are not sent again. */
+    /** T8. With the second search it is found only after 10 more seconds. */
     @Test
-    fun anUnclearAnswerLeavesTheCardSendingAndIsNeverRepeated() {
+    fun aDropAfterWalletRecordedItLeavesOneRecord() {
         val unclear: List<() -> Pair<Int, String>> = listOf(
             { throw IOException("dropped") },
             { throw SocketTimeoutException("timeout") },
@@ -175,23 +195,225 @@ class SyncWorkerTest {
             { 207 to """{"results":[$MAIN,$MAIN]}""" },
             { 200 to """{"results":[$MAIN,{"inputIndex":1,"success":true}]}""" },
         )
-        for ((index, case) in unclear.withIndex()) {
-            requests.clear()
+        for ((index, case) in unclear.withIndex()) for (late in listOf(false, true)) {
+            reset()
             val id = accepted()
-            val next = accepted()
-            wallet = { case() }
-            assertEquals("case $index", true, send())
-            assertEquals("the next card waits, case $index", 1, requests.size)
-            assertEquals("case $index", listOf(CardStatus.SENDING, CardStatus.QUEUED), listOf(id, next).map(::status))
-            assertEquals(listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
-
-            wallet = ::createAll
-            assertEquals(false, send())
-            assertEquals("case $index", 2, requests.size)
-            assertNotEquals(requests[0], requests[1])
-            assertEquals("case $index", listOf(CardStatus.SENDING, null), listOf(id, next).map(::status))
+            wallet = {
+                record(it)
+                case()
+            }
+            search = {
+                assertEquals(CardStatus.VERIFYING, status(id))
+                if (late && searches.size == 1) found() else findAll()
+            }
+            assertEquals("case $index", false, send())
+            assertEquals("case $index", 2, recorded.size)
+            assertEquals("case $index", 1, requests.size)
+            assertEquals("case $index", if (late) listOf(5L, 15L) else listOf(5L), searches)
+            assertEquals("the card, its text and its queue are gone", 0, count("sms_message") + count("outbox_item"))
         }
-        assertEquals("their messages stay too", unclear.size, count("sms_message"))
+    }
+
+    @Test
+    fun aDropBeforeWalletReceivedItAlsoEndsWithOneRecord() {
+        val id = accepted()
+        wallet = {
+            assertEquals(CardStatus.SENDING, status(id))
+            if (requests.size == 1) throw IOException("dropped")
+            recordAll(it)
+        }
+        assertEquals(false, send())
+        assertEquals("5 seconds, then 10 more, then at once", listOf(listOf(5L, 15L), listOf(0L, 15L)), listOf(searches, sentAt))
+        assertEquals(requests[0], requests[1])
+        assertEquals(2, recorded.size)
+        assertEquals(0, count("review_card"))
+    }
+
+    /** Still 500 after the search: no third try in this run, and the next run searches before it. */
+    @Test
+    fun everyResendNeedsItsOwnTwoSearches() {
+        val id = accepted()
+        val next = accepted()
+        wallet = { 500 to "" }
+        assertEquals(true, send())
+        assertEquals("the next card waits", listOf(CardStatus.VERIFYING, CardStatus.QUEUED), listOf(id, next).map(::status))
+        assertEquals(listOf(2, 2), listOf(requests.size, searches.size))
+        wallet = ::recordAll
+        assertEquals(false, send())
+        assertEquals(listOf(4, 4), listOf(requests.size, searches.size))
+        assertEquals(4, recorded.size)
+        assertEquals(0, count("review_card"))
+    }
+
+    /** The app was closed while it waited for the answer. The emulator test in the task really kills it. */
+    @Test
+    fun aCardLeftSendingIsVerifiedOnTheNextStart() {
+        for (arrived in listOf(true, false)) {
+            reset()
+            val id = accepted()
+            val card = runBlocking { db.dao().takeCardToSend(0) }!!
+            assertEquals(id, card.id)
+            if (arrived) record(payloads(id))
+            wallet = ::recordAll
+            assertEquals(false, send())
+            assertEquals(2, recorded.size)
+            assertEquals(if (arrived) 0 else 1, requests.size)
+            assertEquals(if (arrived) listOf(5L) else listOf(5L, 15L), searches)
+            assertEquals(0, count("review_card"))
+        }
+    }
+
+    /** As when the worker is replaced: the wait ends at once, and the next run starts over with the first search. */
+    @Test
+    fun aVerificationThatIsStoppedStartsOver() = runBlocking {
+        val id = accepted()
+        wallet = { throw IOException("dropped") }
+        val secondWait = CompletableDeferred<Unit>()
+        val api = walletApi(client = client)
+        val stopped = RecordSender(api, store, db.dao()) {
+            clock += it.inWholeSeconds
+            if (searches.size == 1) {
+                secondWait.complete(Unit)
+                delay(1.minutes)
+            }
+        }
+        val worker = launch(Dispatchers.Default) { stopped.sendAll() }
+        secondWait.await()
+        worker.cancel()
+        worker.join()
+        assertEquals(CardStatus.VERIFYING, status(id))
+        assertEquals(1, requests.size)
+
+        clock = 0
+        searches.clear()
+        wallet = ::createAll
+        assertEquals(false, sender.sendAll())
+        assertEquals(listOf(5L, 15L), searches)
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun ofATransferAndAFeeOfTheSameAmountOnlyTheMissingOneIsSent() {
+        for (arrived in 0..1) {
+            reset()
+            val id = accepted(amount = "0.50")
+            wallet = {
+                if (requests.size == 1) {
+                    record(JSONArray().put(it.getJSONObject(arrived)))
+                    throw IOException("dropped")
+                }
+                assertEquals(1, items(id).count { item -> " SENT ${recorded[0].getString("id")} " in item })
+                recordAll(it)
+            }
+            assertEquals(false, send())
+            val both = JSONArray(requests[0]).objects()
+            assertEquals(listOf(-0.5, -0.5), both.map { it.getJSONObject("amount").getDouble("value") })
+            assertEquals(both[1 - arrived].toString(), JSONArray(requests[1]).objects().single().toString())
+            assertEquals(2, requests.size)
+            assertEquals(2, recorded.size)
+            assertEquals(0, count("review_card"))
+        }
+    }
+
+    /** The answer to the fee is lost after an earlier 207 confirmed the transaction as r1. */
+    @Test
+    fun aRecordThatBelongsToAnotherItemIsNotFoundAgain() {
+        val id = accepted(amount = "0.50")
+        wallet = {
+            record(JSONArray().put(it.getJSONObject(0)), "r1")
+            207 to """{"results":[$MAIN,$FEE_FAILED]}"""
+        }
+        send()
+        assertEquals(CardStatus.PARTIAL, status(id))
+        wallet = {
+            if (requests.size == 2) throw IOException("dropped")
+            recordAll(it)
+        }
+        assertEquals(false, send())
+        assertEquals(3, requests.size)
+        assertEquals(requests[1], requests[2])
+        assertEquals(2, recorded.size)
+    }
+
+    @Test
+    fun nothingIsSentWhileWalletIsSyncingOrTheSearchFails() {
+        val id = accepted()
+        wallet = { throw IOException("dropped") }
+        // On the first search, then on the second.
+        val failures: List<Pair<Boolean, () -> Response.Builder>> = listOf(
+            true to { found().header("X-Sync-In-Progress", "true") },
+            true to { findAll().header("x-sync-in-progress", "TRUE") },
+            true to { throw IOException("dropped") },
+            true to { answer(200, "<html>") },
+            true to { answer(200, "{}") },
+            true to { answer(400, "") },
+            false to { answer(401, "") },
+            false to { answer(403, "Forbidden") },
+            true to { answer(409, "{}") },
+            true to { answer(429, "") },
+            true to { answer(500, "") },
+        )
+        for ((index, case) in failures.withIndex()) for (failing in 1..2) {
+            val (retry, failure) = case
+            searches.clear()
+            search = { if (searches.size == failing) failure() else found() }
+            assertEquals("case $index", retry, send())
+            assertEquals("case $index", failing, searches.size)
+            assertEquals("case $index", CardStatus.VERIFYING, status(id))
+            assertEquals("case $index", listOf("MAIN QUEUED null null", "FEE QUEUED null null"), items(id))
+        }
+        assertEquals("only the first try", 1, requests.size)
+
+        store.delete()
+        assertEquals(false, send())
+        assertEquals(CardStatus.VERIFYING, status(id))
+    }
+
+    @Test
+    fun aCardThatCannotBeVerifiedDoesNotHoldBackTheOthers() {
+        val stuck = accepted()
+        wallet = { throw IOException("dropped") }
+        search = { answer(500, "") }
+        assertEquals(true, send())
+        val next = accepted()
+        wallet = ::createAll
+        assertEquals(true, send())
+        assertEquals(listOf(CardStatus.VERIFYING, null), listOf(stuck, next).map(::status))
+        assertEquals(2, requests.size)
+    }
+
+    /** It can be this one, changed in Wallet meanwhile, or another one. Only the user can tell. */
+    @Test
+    fun aRecordThatDiffersOnlyInItsTextIsLeftToTheUser() {
+        val id = accepted()
+        wallet = {
+            record(it)
+            recorded[1].put("note", "changed by hand")
+            throw IOException("dropped")
+        }
+        assertEquals(false, send())
+        assertEquals(CardStatus.FAILED, status(id))
+        assertEquals(listOf("MAIN SENT w1 null", "FEE FAILED null $SIMILAR_RECORD"), items(id))
+        assertEquals(false, send())
+        assertEquals(1, requests.size)
+    }
+
+    /** Two cards that make the same records, after the answer to the second was lost. */
+    @Test
+    fun aTwinRecordedInTheSameRunIsNotTakenForThisCard() {
+        accepted()
+        accepted()
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE outbox_item SET payload = (SELECT payload FROM outbox_item o WHERE o.kind = outbox_item.kind ORDER BY id LIMIT 1)",
+        )
+        wallet = {
+            if (requests.size == 2) throw IOException("dropped")
+            recordAll(it)
+        }
+        assertEquals(false, send())
+        assertEquals(3, requests.size)
+        assertEquals(4, recorded.size)
+        assertEquals(0, count("review_card"))
     }
 
     @Test
@@ -299,20 +521,46 @@ class SyncWorkerTest {
             """{"inputIndex":$it,"success":true,"id":"r$it"}"""
         }
 
-    private fun answer(code: Int, vararg results: String) {
+    private fun results(code: Int, vararg results: String) {
         wallet = { code to """{"results":[${results.joinToString(",")}]}""" }
     }
 
+    private fun reset() {
+        for (list in listOf(requests, recorded, searches, sentAt)) list.clear()
+        clock = 0
+        search = ::findAll
+    }
+
+    /** Keeps [records] the way Wallet returns them: with an ID, and the time with milliseconds. */
+    private fun record(records: JSONArray, id: String? = null) = records.objects().forEach {
+        val copy = JSONObject(it.toString()).put("id", id ?: "w${++lastId}")
+        recorded.add(copy.put("recordDate", copy.getString("recordDate").replace("Z", ".000Z")))
+    }
+
+    private fun recordAll(records: JSONArray): Pair<Int, String> {
+        record(records)
+        val results = recorded.takeLast(records.length()).mapIndexed { index, record ->
+            JSONObject().put("inputIndex", index).put("success", true).put("id", record.getString("id"))
+        }
+        return 200 to JSONObject().put("results", JSONArray(results)).toString()
+    }
+
+    private fun findAll() = found(*recorded.toTypedArray())
+    private fun found(vararg records: JSONObject) = answer(200, """{"records":${JSONArray(records.toList())}}""")
+    private fun answer(code: Int, body: String) = Response.Builder().code(code).body(body.toResponseBody())
+
+    private fun payloads(id: Long) = JSONArray(runBlocking { db.dao().itemsToSend(id) }.map { JSONObject(it.payload) })
+
     /** Each with its own reference number, or the later ones would be duplicates. */
-    private fun transfer(number: Long) =
-        "يرجى العلم انه تم تنفيذ تحويل لحظي بمبلغ 1250.00 جم من حسابك المنتهي بـ ********1111 " +
+    private fun transfer(number: Long, amount: String = "1250.00") =
+        "يرجى العلم انه تم تنفيذ تحويل لحظي بمبلغ $amount جم من حسابك المنتهي بـ ********1111 " +
             "برقم مرجعي ref$number بتاريخ 28-12-2026 14:05 للمزيد، برجاء الاتصال بـ 19666"
 
     private fun ingest(text: String, at: Long) = runBlocking { messages.ingest("CIB", text, at, at) }
 
-    private fun accepted(fee: Boolean = true): Long {
+    private fun accepted(fee: Boolean = true, amount: String = "1250.00"): Long {
         val at = sent++
-        val id = ingest(transfer(at - twoDaysAgo), at)!!
+        val id = ingest(transfer(at - twoDaysAgo, amount), at)!!
         val draft = if (fee) null else FeeDraft(on = false)
         assertTrue(runBlocking { acceptance.saveAndAccept(id, draft) { it } })
         assertEquals(CardStatus.QUEUED, status(id))

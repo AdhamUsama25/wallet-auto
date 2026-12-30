@@ -7,6 +7,11 @@ import dagger.hilt.components.SingletonComponent
 import app.walletauto.data.CacheKind
 import app.walletauto.data.WalletCacheItem
 import java.io.IOException
+import java.math.BigDecimal
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 import okhttp3.ConnectionPool
@@ -47,6 +52,17 @@ interface WalletApi {
         @Path("list") list: String,
         @Query("offset") offset: Int,
         @Query("limit") limit: Int = 200, // the most the API allows
+    ): Response<ResponseBody>
+
+    /** [recordsLike] reads the answer. */
+    @GET("v1/api/records")
+    suspend fun records(
+        @Header("Authorization") authorization: String,
+        @Query("accountId") accountId: String,
+        @Query("recordDate") recordDate: List<String>, // up to two conditions, and both apply
+        @Query("offset") offset: Int,
+        @Query("limit") limit: Int = 200,
+        @Query("source") source: String = "rest",
     ): Response<ResponseBody>
 
     /** [recordResults] reads the answer. */
@@ -189,31 +205,85 @@ suspend fun WalletApi.lists(token: String): List<WalletCacheItem> =
             CacheKind.CATEGORY -> "categories"
             CacheKind.LABEL -> "labels"
         }
-        val items = mutableMapOf<String, WalletCacheItem>() // by ID: a change in Wallet can repeat an item on the next page
-        var offset: Int? = 0
-        while (offset != null) {
-            val response = page(bearer(token), list, offset)
-            val body = response.body()
-            if (response.code() != 200 || body == null) throw HttpException(response)
-            val json = JSONObject(body.string())
-            val array = json.getJSONArray(list)
-            for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
-                val id = item.getString("id")
-                items[id] = WalletCacheItem(
-                    kind,
-                    id,
-                    name = item.optString("name"),
-                    currency = item.optString("currencyCode").ifEmpty { null },
-                    archived = item.optBoolean("archived"),
-                )
-            }
-            val next = if (json.isNull("nextOffset")) null else json.getInt("nextOffset")
-            if (next != null && next <= offset) throw JSONException("nextOffset does not move on")
-            offset = next
+        everyPage(list) { offset -> page(bearer(token), list, offset) }.map { item ->
+            WalletCacheItem(
+                kind,
+                item.getString("id"),
+                name = item.optString("name"),
+                currency = item.optString("currencyCode").ifEmpty { null },
+                archived = item.optBoolean("archived"),
+            )
         }
-        items.values
     }
+
+/** The items under [key] of every page, each ID once: a change in Wallet can repeat an item on the next page. */
+private suspend fun everyPage(key: String, page: suspend (offset: Int) -> Response<ResponseBody>): Collection<JSONObject> {
+    val items = mutableMapOf<String, JSONObject>()
+    var offset: Int? = 0
+    while (offset != null) {
+        val response = page(offset)
+        val body = response.body()
+        if (response.code() != 200 || body == null) throw HttpException(response)
+        val json = JSONObject(body.string())
+        val array = json.getJSONArray(key)
+        for (i in 0 until array.length()) array.getJSONObject(i).let { items[it.getString("id")] = it }
+        val next = if (json.isNull("nextOffset")) null else json.getInt("nextOffset")
+        if (next != null && next <= offset) throw JSONException("nextOffset does not move on")
+        offset = next
+    }
+    return items.values
+}
+
+/** A record as it was sent, without [id], or as Wallet returns it. */
+data class WalletRecord(
+    val id: String?, val accountId: String, val amount: BigDecimal, val time: Instant, val counterParty: String,
+    val note: String,
+) {
+    /** All that tells two transactions apart, except their texts. */
+    fun looksLike(other: WalletRecord) =
+        accountId == other.accountId && amount.compareTo(other.amount) == 0 && time == other.time
+
+    fun matches(other: WalletRecord) = looksLike(other) && counterParty == other.counterParty && note == other.note
+}
+
+/** Throws [JSONException] if anything needed to compare it is missing or unreadable. */
+fun walletRecord(json: JSONObject): WalletRecord {
+    fun text(key: String) = if (json.isNull(key)) "" else json.getString(key).trim()
+    return try {
+        WalletRecord(
+            text("id").ifEmpty { null },
+            json.getString("accountId"),
+            // From the text. Android's JSONObject goes through Double, which keeps 15 digits exactly.
+            BigDecimal(json.getJSONObject("amount").get("value").toString()),
+            // Sent in whole seconds.
+            OffsetDateTime.parse(json.getString("recordDate")).toInstant().truncatedTo(ChronoUnit.SECONDS),
+            text("counterParty"),
+            text("note"),
+        )
+    } catch (_: DateTimeException) {
+        throw JSONException("Unreadable recordDate")
+    } catch (_: NumberFormatException) {
+        throw JSONException("Unreadable amount")
+    }
+}
+
+/**
+ * Every record in Wallet from this API in the account and the second of [record]. The amount and the texts are left for
+ * [WalletRecord.matches], so that a value Wallet writes in another form is not taken for a missing record.
+ * Null while Wallet is syncing, because a record may still be on its way (API-3).
+ * Throws [HttpException], [IOException] or [JSONException] if any page fails, so "not found" is never a guess.
+ */
+suspend fun WalletApi.recordsLike(record: WalletRecord, token: String): List<WalletRecord>? {
+    val second = listOf("gte.${record.time}", "lt.${record.time.plusSeconds(1)}")
+    var syncing = false
+    val found = everyPage("records") { offset ->
+        records(bearer(token), record.accountId, second, offset).also {
+            if (it.headers()["X-Sync-In-Progress"]?.trim().equals("true", ignoreCase = true)) syncing = true
+        }
+    }
+    if (syncing) return null
+    return found.map(::walletRecord).onEach { if (it.id == null) throw JSONException("A record without an ID") }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
