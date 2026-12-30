@@ -93,6 +93,7 @@ class CardNotificationsTest {
         waitUntil { cards().size == 10 }
         assertTrue((cards().map { it.notification } + summary()).all { it.groupAlertBehavior == Notification.GROUP_ALERT_SUMMARY })
 
+        Thread.sleep(2_000) // Android drops updates, here of the summary, from an app that notifies too fast
         val next = add("NEXT")
         show(next)
         assertEquals(Notification.GROUP_ALERT_CHILDREN, shown(next).groupAlertBehavior)

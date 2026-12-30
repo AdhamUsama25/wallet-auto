@@ -164,7 +164,12 @@ private fun Menu(open: (route: String) -> Unit) {
     Box {
         IconButton({ expanded = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
         DropdownMenu(expanded, { expanded = false }) {
-            for ((route, title) in listOf("permissions" to R.string.permissions_title, "senders" to R.string.senders_title)) {
+            val screens = listOf(
+                "permissions" to R.string.permissions_title,
+                "senders" to R.string.senders_title,
+                "token" to R.string.token_title,
+            )
+            for ((route, title) in screens) {
                 DropdownMenuItem({ Text(stringResource(title)) }, {
                     expanded = false
                     open(route)

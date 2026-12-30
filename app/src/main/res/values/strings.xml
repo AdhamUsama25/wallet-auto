@@ -53,4 +53,25 @@
     <string name="sender_remove">Remove</string>
     <string name="sender_enable">Use messages from %s</string>
     <string name="sender_disabled">Off, messages are ignored</string>
+
+    <string name="token_title">Wallet token</string>
+    <string name="token_why">The app uses this token to reach your Wallet account, which needs a Premium subscription. Wallet checks the token first, then it is saved encrypted on this phone only.</string>
+    <string name="token_field">API token</string>
+    <string name="token_check_save">Check and save</string>
+    <string name="token_checking">Checking…</string>
+    <string name="token_saved">Saved token</string>
+    <string name="token_test">Test the connection</string>
+    <string name="token_replace">Replace</string>
+    <string name="token_delete">Delete</string>
+    <string name="token_delete_question">Delete the token?</string>
+    <string name="token_delete_warning">The app cannot reach Wallet until you enter a token again.</string>
+    <string name="cancel">Cancel</string>
+    <string name="token_lost">The saved token can no longer be read on this phone. Enter it again.</string>
+    <string name="token_not_stored">This phone could not save the token. Try again.</string>
+    <string name="token_ok">Connected. Wallet accepts the token.</string>
+    <string name="token_wrong">Wallet does not accept this token. Check that you copied all of it.</string>
+    <string name="token_no_access">Wallet refused access. Your Premium subscription is inactive, or this is not a Wallet API token.</string>
+    <string name="token_syncing">Wallet is still doing its first sync, so the token could not be checked. Try again in a few minutes.</string>
+    <string name="token_no_connection">Could not reach Wallet. Check your internet connection and try again.</string>
+    <string name="token_error">Wallet answered with an unexpected error. Try again later.</string>
 </resources>

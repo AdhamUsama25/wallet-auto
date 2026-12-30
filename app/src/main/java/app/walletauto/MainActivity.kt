@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
                     composable("senders") {
                         TitledScreen(R.string.senders_title, navigation::popBackStack) { SendersScreen(it) }
                     }
+                    composable("token") {
+                        TitledScreen(R.string.token_title, navigation::popBackStack) { TokenScreen(it) }
+                    }
                 }
             }
         }

@@ -55,6 +55,7 @@ dependencies {
     implementation(libs.retrofit)
 
     testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
     testImplementation(libs.json) // Android's own org.json is an empty stub in desktop tests
 
     androidTestImplementation(platform(libs.compose.bom))

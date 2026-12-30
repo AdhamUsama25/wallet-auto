@@ -53,4 +53,25 @@
     <string name="sender_remove">إزالة</string>
     <string name="sender_enable">استخدام رسائل %s</string>
     <string name="sender_disabled">متوقف، يتم تجاهل رسائله</string>
+
+    <string name="token_title">رمز Wallet</string>
+    <string name="token_why">يستخدم التطبيق هذا الرمز للوصول إلى حسابك في Wallet، ويحتاج ذلك إلى اشتراك Premium. يتحقق Wallet من الرمز أولًا، ثم يُحفظ مشفرًا على هذا الهاتف فقط.</string>
+    <string name="token_field">رمز API</string>
+    <string name="token_check_save">تحقق واحفظ</string>
+    <string name="token_checking">جارٍ التحقق…</string>
+    <string name="token_saved">الرمز المحفوظ</string>
+    <string name="token_test">اختبار الاتصال</string>
+    <string name="token_replace">استبدال</string>
+    <string name="token_delete">حذف</string>
+    <string name="token_delete_question">هل تريد حذف الرمز؟</string>
+    <string name="token_delete_warning">لن يصل التطبيق إلى Wallet حتى تدخل رمزًا من جديد.</string>
+    <string name="cancel">إلغاء</string>
+    <string name="token_lost">لم يعد من الممكن قراءة الرمز المحفوظ على هذا الهاتف. أدخله من جديد.</string>
+    <string name="token_not_stored">لم يتمكن الهاتف من حفظ الرمز. حاول مرة أخرى.</string>
+    <string name="token_ok">تم الاتصال. يقبل Wallet هذا الرمز.</string>
+    <string name="token_wrong">لا يقبل Wallet هذا الرمز. تأكد من أنك نسخته كاملًا.</string>
+    <string name="token_no_access">رفض Wallet الوصول. اشتراك Premium غير مفعّل، أو أن هذا ليس رمز Wallet API.</string>
+    <string name="token_syncing">ما زال Wallet يجري المزامنة الأولى، فلم يمكن التحقق من الرمز. حاول مرة أخرى بعد بضع دقائق.</string>
+    <string name="token_no_connection">تعذر الوصول إلى Wallet. تحقق من اتصالك بالإنترنت وحاول مرة أخرى.</string>
+    <string name="token_error">رد Wallet بخطأ غير متوقع. حاول مرة أخرى لاحقًا.</string>
 </resources>
