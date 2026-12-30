@@ -6,11 +6,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +30,8 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -45,13 +50,14 @@ class ReviewScreenTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var db: WalletDatabase
     private var viewModel by mutableStateOf<ReviewViewModel?>(null)
+    private var cardToShow by mutableStateOf<Long?>(null)
 
     @Before
     fun open() {
         Settings(context).oldestFirst = false
         context.deleteDatabase(NAME)
         db = WalletDatabase.open(context, NAME)
-        rule.setContent { viewModel?.let { ReviewScreen({}, it) } }
+        rule.setContent { viewModel?.let { ReviewScreen({}, cardToShow, { cardToShow = null }, it) } }
     }
 
     @After
@@ -87,6 +93,26 @@ class ReviewScreenTest {
         rule.waitUntil(5_000) { viewModel!!.cards.value!!.size == 32 }
         rule.waitForIdle()
         assertTrue(node("SHOP 16").top() == before)
+    }
+
+    @Test
+    fun aCardFromANotificationIsScrolledToAndOutlinedOnce() {
+        val ids = (1..30).map { add("SHOP $it", SENT + it) }
+        cardToShow = ids[9]
+        show()
+        waitFor("SHOP 10")
+        rule.onNode(isSelected()).assertIsDisplayed().assert(hasAnyDescendant(hasText("SHOP 10")))
+        assertNull(cardToShow) // so nothing repeats it
+
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        node("SHOP 30").assertIsDisplayed()
+        // One that is not in the list yet waits for it.
+        cardToShow = ids.last() + 1
+        rule.waitForIdle()
+        node("SHOP 30").assertIsDisplayed()
+        assertEquals(cardToShow, add("LATE", SENT))
+        waitFor("LATE")
+        rule.onNode(isSelected()).assertIsDisplayed().assert(hasAnyDescendant(hasText("LATE")))
     }
 
     /** T27. A new view model reads the saved order, as after reopening the app. */

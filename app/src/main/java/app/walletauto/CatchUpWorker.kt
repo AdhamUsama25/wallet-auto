@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,6 +74,7 @@ class InboxScan @Inject constructor(
     private val dao: WalletDao,
     private val messages: MessageIngest,
     private val settings: Settings,
+    private val notifications: CardNotifications,
 ) {
     suspend fun run() = oneAtATime.withLock { withContext(Dispatchers.IO) { scan() } }
 
@@ -95,10 +97,17 @@ class InboxScan @Inject constructor(
             Sms.DATE,
         )
         checkNotNull(cursor) { "The inbox did not answer" } // not the same as an empty inbox
-        cursor.use {
-            while (it.moveToNext()) {
-                messages.ingest(it.getString(0), it.getString(1).orEmpty(), it.getLong(2), receivedAt = it.getLong(3))
+        val newCards = mutableListOf<Long>()
+        try {
+            cursor.use {
+                while (it.moveToNext()) {
+                    messages.ingest(it.getString(0), it.getString(1).orEmpty(), it.getLong(2), receivedAt = it.getLong(3))
+                        ?.let(newCards::add)
+                }
             }
+        } finally {
+            // Also when the scan is stopped halfway: the next one does not report these cards as new.
+            withContext(NonCancellable) { notifications.show(newCards) }
         }
 
         // The start, not the end: a message may have arrived since the query.

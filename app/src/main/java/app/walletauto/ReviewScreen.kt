@@ -4,6 +4,7 @@ import android.icu.text.DateFormat
 import android.text.BidiFormatter
 import android.text.format.DateFormat.is24HourFormat
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -80,16 +82,31 @@ class ReviewViewModel @Inject constructor(dao: WalletDao, private val settings: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewScreen(open: (route: String) -> Unit, viewModel: ReviewViewModel = hiltViewModel()) {
+fun ReviewScreen(
+    open: (route: String) -> Unit,
+    /** Scrolled to and outlined once it is in the list, then reported with [onCardShown]. */
+    cardToShow: Long? = null,
+    onCardShown: () -> Unit = {},
+    viewModel: ReviewViewModel = hiltViewModel(),
+) {
     val newestFirst by viewModel.cards.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) newestFirst?.asReversed() else newestFirst
     ReportDrawnWhen { newestFirst != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
-    // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
-    SideEffect {
-        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
-    }
     var openCard by rememberSaveable { mutableStateOf<Long?>(null) }
+    var outlined by rememberSaveable { mutableStateOf<Long?>(null) }
+    SideEffect {
+        val index = if (cardToShow == null) -1 else cards.orEmpty().indexOfFirst { it.card.id == cardToShow }
+        if (index >= 0) {
+            list.requestScrollToItem(index)
+            outlined = cardToShow
+            openCard = null
+            onCardShown()
+        } else if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) {
+            // Item keys hold the visible cards still when the list changes, so a new first card would stay hidden above them.
+            list.requestScrollToItem(0)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -132,7 +149,7 @@ fun ReviewScreen(open: (route: String) -> Unit, viewModel: ReviewViewModel = hil
                 PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(cards, key = { it.card.id }) { CardItem(it) { openCard = it.card.id } }
+                items(cards, key = { it.card.id }) { CardItem(it, it.card.id == outlined) { openCard = it.card.id } }
             }
         }
     }
@@ -158,13 +175,14 @@ private fun Menu(open: (route: String) -> Unit) {
 }
 
 @Composable
-private fun CardItem(item: PendingCard, onOpenMessage: () -> Unit) {
+private fun CardItem(item: PendingCard, outlined: Boolean, onOpenMessage: () -> Unit) {
     val card = item.card
     val notUnderstood = card.type == TransactionType.NOT_UNDERSTOOD
     val colors = MaterialTheme.colorScheme
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().semantics { if (outlined) selected = true },
         colors = if (notUnderstood) CardDefaults.cardColors(colors.errorContainer) else CardDefaults.cardColors(),
+        border = if (outlined) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
             val type = stringResource(typeName(card.type))
@@ -230,7 +248,7 @@ private fun displayTime(time: Long): String {
     return format.format(Date(time))
 }
 
-private fun typeName(type: TransactionType): Int = when (type) {
+internal fun typeName(type: TransactionType): Int = when (type) {
     TransactionType.IPN_OUT -> R.string.type_ipn_out
     TransactionType.IPN_IN -> R.string.type_ipn_in
     TransactionType.CC_PURCHASE -> R.string.type_cc_purchase

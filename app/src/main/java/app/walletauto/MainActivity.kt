@@ -1,5 +1,6 @@
 package app.walletauto
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,21 +9,37 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 
+private const val CARD_TO_SHOW = "cardToShow"
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    /** From a tapped notification, until the screen has shown it. */
+    private var cardToShow by mutableStateOf<Long?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // After a rotation the intent is still the old one, and its card may have been shown already.
+        cardToShow =
+            if (savedInstanceState == null) cardToShow(intent)
+            else savedInstanceState.getLong(CARD_TO_SHOW).takeIf { it > 0 }
         enableEdgeToEdge()
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 val navigation = rememberNavController()
+                LaunchedEffect(cardToShow) {
+                    if (cardToShow != null) navigation.popBackStack("review", inclusive = false)
+                }
                 NavHost(navigation, startDestination = "review") {
-                    composable("review") { ReviewScreen(navigation::navigate) }
+                    composable("review") { ReviewScreen(navigation::navigate, cardToShow, { cardToShow = null }) }
                     composable("permissions") {
                         TitledScreen(R.string.permissions_title, navigation::popBackStack) { PermissionsScreen(it) }
                     }
@@ -32,6 +49,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Can run before the first composition, when Android had closed the app but kept its place. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        cardToShow(intent)?.let { cardToShow = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        cardToShow?.let { outState.putLong(CARD_TO_SHOW, it) }
     }
 
     /** Also runs when the user returns to an app that was still open. */

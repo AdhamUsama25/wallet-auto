@@ -24,6 +24,10 @@
     <string name="type_atm">Cash withdrawal</string>
     <string name="type_not_understood">Not understood</string>
 
+    <string name="new_cards">New cards</string>
+    <string name="notification_new_card">A new card to review</string>
+    <string name="notification_incomplete">This message needs completing</string>
+
     <string name="permissions_title">Permissions</string>
     <string name="permission_granted">Allowed</string>
     <string name="permission_not_granted">Not allowed</string>

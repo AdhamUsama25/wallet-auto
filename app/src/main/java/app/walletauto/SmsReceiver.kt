@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class SmsReceiver : BroadcastReceiver() {
     @Inject lateinit var messages: MessageIngest
+    @Inject lateinit var notifications: CardNotifications
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intents.SMS_RECEIVED_ACTION) return
@@ -22,7 +23,8 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync() // keeps the process alive until finish(), for about 10 seconds at most
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                messages.ingest(sms.sender, sms.text, sms.sentAt, receivedAt)
+                val cardId = messages.ingest(sms.sender, sms.text, sms.sentAt, receivedAt)
+                if (cardId != null) notifications.show(listOf(cardId))
             } finally {
                 pending.finish()
             }

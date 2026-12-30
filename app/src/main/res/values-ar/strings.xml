@@ -24,6 +24,10 @@
     <string name="type_atm">سحب نقدي</string>
     <string name="type_not_understood">رسالة غير مفهومة</string>
 
+    <string name="new_cards">بطاقات جديدة</string>
+    <string name="notification_new_card">بطاقة جديدة للمراجعة</string>
+    <string name="notification_incomplete">هذه الرسالة تحتاج إلى استكمال</string>
+
     <string name="permissions_title">الأذونات</string>
     <string name="permission_granted">مسموح</string>
     <string name="permission_not_granted">غير مسموح</string>
