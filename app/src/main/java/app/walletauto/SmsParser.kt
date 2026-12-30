@@ -14,8 +14,11 @@ import org.json.JSONObject
 
 sealed interface SmsResult
 
-/** Has an amount but fits no template. [text] is the message exactly as it arrived. */
-data class NotUnderstood(val text: String) : SmsResult
+/** Has an amount but fits no template. [text] is the message exactly as it arrived. [fee] is set if it is about a fee. */
+data class NotUnderstood(val text: String, val fee: FeeInText? = null) : SmsResult
+
+/** FEE-7. [amountMinor] is negative, like the record of a fee. [currency] is null if the message names none. */
+data class FeeInText(val amountMinor: Long, val currency: String?)
 
 data class ParsedSms(
     val templateId: String,
@@ -60,6 +63,18 @@ private val AMOUNT_IN_TEXT = Regex(
         "|(?<!\\p{L})[A-Z]{3} ?$NUMBER\\.[0-9]{2}(?![0-9])|$NUMBER\\.[0-9]{2} ?[A-Z]{3}(?!\\p{L})",
 )
 
+private val EGP = setOf("EGP", "LE", "L.E", "جم", "ج.م", "جنيه")
+
+/** Like [AMOUNT_IN_TEXT], but it tells the number from its currency. "+" keeps a number from being cut short. */
+private val MONEY = Regex(
+    "(?i)(?<!\\p{L})(?<before>$CURRENCY)\\.? ?(?<first>[0-9][0-9.,]*+)" +
+        "|(?<second>[0-9][0-9.,]*+) ?(?<after>(?:$CURRENCY)(?!\\p{L})|$CURRENCY_AR)(?! ?[0-9])" +
+        "|(?:مبلغ|بقيمة|(?<!\\p{L})amount(?: of)?):? ?(?<third>[0-9][0-9.,]*+)(?! ?(?:$CURRENCY|$CURRENCY_AR))",
+)
+private val SENTENCE_END = Regex("[.؛;!] ")
+/** After a fee word: "5 جم" in "500 جم رسوم 5 جم" is the fee, so the 500 is something else. */
+private val OWN_AMOUNT = Regex("(?i)^:? ?(?:of |is |قدرها |ب?قيمة |ب?مبلغ )?(?:$CURRENCY|$CURRENCY_AR)?\\.? ?[0-9]")
+
 /**
  * Reads bank messages using the templates in [json], so a new bank needs only a JSON change.
  * Every pattern is compiled here, so a broken file fails at once instead of on some later message.
@@ -81,6 +96,19 @@ class SmsParser(json: String) {
         patterns.keys().asSequence().map { Regex(patterns.getString(it)) }.toList()
     }
 
+    private val fees = JSONObject(json).optJSONObject("fees")?.let { fees ->
+        val words = fees.getJSONArray("words")
+        val any = (0 until words.length()).joinToString("|") { Regex.escape(normalize(words.getString(it))) }
+        // "and" is not one of the prefixes: "500 جم ورسوم" is not a fee of 500.
+        FeeWords(
+            Regex("(?i)(?<!\\p{L})(?:[بك]?(?:ال)?|لل|ل)(?:$any)(?!\\p{L})"),
+            Regex(fees.getString("unless")), Regex(fees.getString("other")),
+        )
+    }
+
+    /** [unless] turns the meaning of a fee around. [other] says that an amount before the word belongs to something else. */
+    private class FeeWords(val word: Regex, val unless: Regex, val other: Regex)
+
     private val templates: Map<String, List<Template>> = JSONObject(json).getJSONObject("templates").let { senders ->
         senders.keys().asSequence().associateWith { sender ->
             val entries = senders.getJSONArray(sender)
@@ -95,7 +123,35 @@ class SmsParser(json: String) {
         val normalized = normalize(text)
         if (exclusions.any { it.containsMatchIn(normalized) }) return null
         return matches(sender, normalized).firstOrNull()
-            ?: if (AMOUNT_IN_TEXT.containsMatchIn(normalized)) NotUnderstood(text) else null
+            ?: if (AMOUNT_IN_TEXT.containsMatchIn(normalized)) NotUnderstood(text, feeIn(normalized)) else null
+    }
+
+    /**
+     * The first amount in a message that no template fits, if a fee word near it says what it was for. Any later amount
+     * is usually the balance. In doubt null: a message that only mentions a fee must not be searched for.
+     */
+    private fun feeIn(text: String): FeeInText? {
+        val money = MONEY.find(text) ?: return null
+        val word = fees?.word?.findAll(text).orEmpty().find { word ->
+            val (one, other) = listOf(word.range, money.range).sortedBy { it.first }
+            val between = text.substring(one.last + 1, other.first)
+            between.length <= 80 && !SENTENCE_END.containsMatchIn(between)
+        } ?: return null
+        val wordFirst = word.range.first < money.range.first
+        val end = maxOf(word.range.last, money.range.last) + 1
+        if (fees!!.unless.containsMatchIn(text.substring(0, end))) return null
+        if (!wordFirst && (OWN_AMOUNT.containsMatchIn(text.substring(end)) || fees.other.containsMatchIn(text.substring(0, end)))) {
+            return null
+        }
+        fun group(name: String) = money.groups[name]?.value
+        val currency = (group("before") ?: group("after"))?.uppercase()
+        val code = when {
+            currency in EGP -> "EGP"
+            currency == null || currency.matches(Regex("[A-Z]{3}")) -> currency
+            else -> return null // "دولار" and "$" do not say which one
+        }
+        val number = (group("first") ?: group("second") ?: group("third"))!!.trimEnd('.', ',')
+        return parseMinor(number)?.takeIf { it > 0 }?.let { FeeInText(-it, code) }
     }
 
     /** Every template that fits. More than one means two templates overlap, which the tests refuse. */

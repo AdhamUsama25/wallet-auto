@@ -109,12 +109,13 @@ class WalletDatabaseTest {
         runBlocking {
             for (id in listOf(doomed, kept)) {
                 dao.insert(CardFee(id, enabled = true, amountMinor = 50))
+                dao.save(FeeMessage(id, -50, null))
                 dao.insert(OutboxItem(cardId = id, kind = OutboxKind.MAIN, payload = "{}"))
                 dao.insert(OutboxItem(cardId = id, kind = OutboxKind.FEE, payload = "{}"))
             }
             dao.deleteCard(doomed, now = 5)
         }
-        assertEquals(listOf(1, 1, 1, 2), listOf("sms_message", "review_card", "card_fee", "outbox_item").map(::count))
+        assertEquals(listOf(1, 1, 1, 1, 2), listOf("sms_message", "review_card", "card_fee", "fee_message", "outbox_item").map(::count))
         assertEquals(kept, runBlocking { dao.card(kept) }?.id)
     }
 
@@ -195,6 +196,20 @@ class WalletDatabaseTest {
         )
         assertEquals(card, runBlocking { dao.card(3) })
         assertEquals(builtIn.map { it.copy(categoryId = "c1") }, runBlocking { dao.feeTypesNow() })
+    }
+
+    @Test
+    fun migratesFromVersion3() {
+        migrateFrom(
+            3, "INSERT INTO sms_message VALUES (7, 'CIB', 'text', 1, 2, 'a', 'r')",
+            "INSERT INTO review_card (id, smsId, type, labelIds, occurredAt, status, editedFields, linkNumber) " +
+                "VALUES (3, 7, 'NOT_UNDERSTOOD', '[]', 5, 'PENDING', '', 1)",
+        )
+        val card = ReviewCard(id = 3, smsId = 7, type = TransactionType.NOT_UNDERSTOOD, occurredAt = 5, linkNumber = true)
+        assertEquals(card, runBlocking { dao.card(3) })
+        val message = FeeMessage(3, -125, "EGP")
+        runBlocking { dao.save(message) }
+        assertEquals(listOf(FeeCard(card, message)), runBlocking { dao.feeCardsNow() })
     }
 
     private fun migrateFrom(version: Int, vararg inserts: String) {

@@ -108,6 +108,7 @@ class TokenViewModel @Inject constructor(
     private suspend fun resumeSending() {
         withContext(Dispatchers.IO) { state.resume() }
         SyncWorker.start(context)
+        FeeSearchWorker.start(context)
     }
 
     fun delete() = viewModelScope.launch {

@@ -117,6 +117,31 @@ data class CardFee(
     val isManual: Boolean = false,
 )
 
+/**
+ * FEE-7: what a message about a fee says, and whether Wallet has that fee already. Kept apart from the card, because the
+ * search saves its result while the user may be editing the card.
+ */
+@Entity(
+    tableName = "fee_message",
+    foreignKeys = [
+        ForeignKey(ReviewCard::class, ["id"], ["cardId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class FeeMessage(
+    @PrimaryKey val cardId: Long,
+    /** Negative. Only until the card has an amount of its own. */
+    val amountMinor: Long,
+    val currency: String?,
+    /** The [app.walletauto.WantedFee.key] that [found] is about. Null before the first result. */
+    val searchedFor: String? = null,
+    val found: Boolean = false,
+)
+
+data class FeeCard(
+    @Embedded val card: ReviewCard,
+    @Relation(parentColumn = "id", entityColumn = "cardId") val message: FeeMessage,
+)
+
 @Entity(tableName = "fee_type")
 data class FeeType(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

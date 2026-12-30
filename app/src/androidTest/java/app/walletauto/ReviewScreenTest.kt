@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
@@ -35,10 +36,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardFee
 import app.walletauto.data.CardField
 import app.walletauto.data.CardStatus
+import app.walletauto.data.FeeMessage
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
@@ -100,6 +103,34 @@ class ReviewScreenTest {
         node("-1,250.00 EGP").assertIsDisplayed()
         node(text(R.string.type_cc_purchase)).assertIsDisplayed()
         rule.onNodeWithText(text(R.string.review_empty)).assertDoesNotExist()
+    }
+
+    /** FEE-7: it follows the queue and the card, and stops nothing. */
+    @Test
+    fun aFeeThatIsRecordedAlreadyHasAWarning() {
+        cache("a1" to "Main", "a2" to "Other")
+        val id = addTo("a1", "FEE CARD", SENT, amountMinor = -125)
+        runBlocking { db.dao().save(FeeMessage(id, -125, "EGP")) }
+        show()
+        waitFor("FEE CARD")
+        rule.onNodeWithText(text(R.string.fee_recorded_title)).assertDoesNotExist()
+
+        val other = addTo("a1", "TRANSFER", SENT - 5.minutes.inWholeMilliseconds, amountMinor = -125)
+        runBlocking {
+            Acceptance(context, db.dao(), CardEnricher(db.dao())) { SmsParser.open(context) }.accept(other)
+        }
+        waitFor(R.string.fee_recorded_title)
+        node(text(R.string.fee_recorded_text)).assertIsDisplayed()
+        node(text(R.string.card_accept)).performScrollTo().assertIsEnabled()
+        node(text(R.string.card_reject)).assertIsEnabled()
+
+        val work = WorkManager.getInstance(context)
+        fun search() = work.getWorkInfosForUniqueWork(FeeSearchWorker.NAME).get().single().id
+        val before = search()
+        runBlocking { db.dao().editPendingCard(id) { it.copy(accountId = "a2") } }
+        rule.waitUntilDoesNotExist(hasText(text(R.string.fee_recorded_title)), 5_000)
+        rule.waitUntil("a new search is planned", 5_000) { search() != before }
+        node("FEE CARD").assertIsDisplayed()
     }
 
     @Test
@@ -506,7 +537,7 @@ class ReviewScreenTest {
         rule.runOnIdle {
             val enricher = CardEnricher(db.dao())
             val acceptance = Acceptance(context, db.dao(), enricher) { SmsParser.open(context) }
-            viewModel = ReviewViewModel(savedState, db.dao(), Settings(context), enricher, acceptance, state)
+            viewModel = ReviewViewModel(context, savedState, db.dao(), Settings(context), enricher, acceptance, state)
         }
 
     /** Without a merchant the card is "not understood". */

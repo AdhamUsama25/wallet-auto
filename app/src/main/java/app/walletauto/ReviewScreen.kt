@@ -1,5 +1,6 @@
 package app.walletauto
 
+import android.content.Context
 import android.icu.text.DateFormat
 import android.icu.text.ListFormatter
 import android.text.BidiFormatter
@@ -77,13 +78,17 @@ import app.walletauto.data.TransactionType
 import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDao
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -92,6 +97,7 @@ private const val FILTER = "filter"
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ReviewViewModel @Inject constructor(
+    @ApplicationContext context: Context,
     private val savedState: SavedStateHandle,
     private val dao: WalletDao,
     private val settings: Settings,
@@ -116,6 +122,23 @@ class ReviewViewModel @Inject constructor(
 
     val notRecorded = dao.countCards(statusesOf(NOT_RECORDED_STATES))
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val feeChecks = dao.feeChecks().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    /** FEE-7: the cards about a fee that is recorded already. */
+    val recordedFees = feeChecks.map { it.recorded }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    init {
+        // Also while another screen is open above this one, where an edit or a link gives a card another account.
+        viewModelScope.launch {
+            var before = emptySet<String>()
+            feeChecks.map { it.toSearch }.distinctUntilChanged().collect {
+                if ((it - before).isNotEmpty()) FeeSearchWorker.start(context) // not when one is done, or it would stop the rest
+                before = it
+            }
+        }
+    }
 
     fun show(filter: CardFilter) {
         savedState[FILTER] = filter
@@ -157,6 +180,7 @@ fun ReviewScreen(
     val feeTypes by viewModel.feeTypes.collectAsStateWithLifecycle()
     val paused by viewModel.paused.collectAsStateWithLifecycle()
     val notRecorded by viewModel.notRecorded.collectAsStateWithLifecycle()
+    val recordedFees by viewModel.recordedFees.collectAsStateWithLifecycle()
     val cards = if (viewModel.oldestFirst) filtered?.cards?.asReversed() else filtered?.cards
     ReportDrawnWhen { filtered != null } // logs the opening time of NFR-6
     val list = rememberLazyListState()
@@ -220,7 +244,7 @@ fun ReviewScreen(
                 ) {
                     items(cards, key = { it.card.id }) { item ->
                         val id = item.card.id
-                        CardItem(item, names, feeTypes, id == outlined) { missing ->
+                        CardItem(item, names, feeTypes, id == outlined, { if (id in recordedFees) AlreadyRecorded() }) { missing ->
                             FlowRow(Modifier.align(Alignment.End)) {
                                 TextButton({ openCard = id }) { Text(stringResource(R.string.review_open_message)) }
                                 TextButton({ openFee = id }) {
@@ -384,6 +408,14 @@ internal fun CardItem(
             buttons(missing)
         }
     }
+}
+
+/** FEE-7: a warning that blocks nothing. */
+@Composable
+private fun AlreadyRecorded() {
+    val color = MaterialTheme.colorScheme.error
+    Text(stringResource(R.string.fee_recorded_title), color = color, style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.fee_recorded_text), style = MaterialTheme.typography.bodyMedium)
 }
 
 /** What [missing] found, one line each. */

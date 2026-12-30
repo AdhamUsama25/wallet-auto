@@ -178,6 +178,7 @@ class RecordSender(
         val needsUser = results.any(::refused)
         dao.inTransaction {
             if (done) {
+                dao.keepFoundFees(card.id, all = true)
                 dao.deleteCard(card.id, System.currentTimeMillis())
             } else {
                 results.forEachIndexed { index, result ->
@@ -246,6 +247,7 @@ class RecordSender(
         return withContext(NonCancellable) {
             dao.inTransaction {
                 if (null !in found) {
+                    dao.keepFoundFees(card.id, all = true)
                     dao.deleteCard(card.id, System.currentTimeMillis())
                 } else {
                     items.forEachIndexed { index, item ->

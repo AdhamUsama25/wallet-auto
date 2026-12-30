@@ -146,6 +146,8 @@
     <string name="card_no_account">Incomplete: choose an account</string>
     <string name="card_time_changed">Time changed by hand</string>
     <string name="card_other_currency">Enter the amount in %s, the currency of the account.</string>
+    <string name="fee_recorded_title">Already recorded</string>
+    <string name="fee_recorded_text">A record with the same amount and account, from the 10 minutes before this message, is in Wallet or waiting to be sent. If it is this fee, reject the card, or it will be recorded twice.</string>
     <string name="card_no_category">No category. Wallet will record this as unknown.</string>
     <string name="card_accept">Accept</string>
     <string name="card_reject">Reject</string>

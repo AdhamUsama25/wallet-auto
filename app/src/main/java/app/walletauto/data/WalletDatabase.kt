@@ -27,14 +27,15 @@ import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 
 @Database(
-    version = 3,
+    version = 4,
     autoMigrations = [
         AutoMigration(1, 2), // adds sms_message.refHash
         AutoMigration(2, 3), // adds review_card.linkNumber
+        AutoMigration(3, 4), // adds fee_message
     ],
     entities = [
-        SmsMessage::class, ProcessedFingerprint::class, ReviewCard::class, CardFee::class, FeeType::class,
-        OutboxItem::class, AccountMapping::class, Rule::class, Sender::class, WalletCacheItem::class,
+        SmsMessage::class, ProcessedFingerprint::class, ReviewCard::class, CardFee::class, FeeMessage::class,
+        FeeType::class, OutboxItem::class, AccountMapping::class, Rule::class, Sender::class, WalletCacheItem::class,
     ],
 )
 @TypeConverters(Converters::class)
@@ -81,6 +82,9 @@ private const val SELECT_CARDS =
     "SELECT review_card.*, body, sentAt, receivedAt, cardId AS fee_cardId, feeTypeId AS fee_feeTypeId, " +
         "enabled AS fee_enabled, card_fee.amountMinor AS fee_amountMinor, isManual AS fee_isManual " +
         "FROM review_card JOIN sms_message ON sms_message.id = smsId LEFT JOIN card_fee ON cardId = review_card.id"
+
+private const val FEE_CARDS =
+    "SELECT * FROM review_card WHERE status = 'PENDING' AND id IN (SELECT cardId FROM fee_message) ORDER BY id"
 
 private const val NEWEST_FIRST = "occurredAt DESC, review_card.id DESC"
 
@@ -288,6 +292,26 @@ interface WalletDao {
 
     @Query("DELETE FROM card_fee WHERE cardId = :cardId")
     suspend fun deleteFee(cardId: Long)
+
+    @Upsert suspend fun save(message: FeeMessage)
+
+    /** The cards about a fee that wait for an answer. */
+    @Transaction
+    @Query(FEE_CARDS)
+    fun feeCards(): Flow<List<FeeCard>>
+
+    /** The same, for use inside a transaction. */
+    @Transaction
+    @Query(FEE_CARDS)
+    suspend fun feeCardsNow(): List<FeeCard>
+
+    /** Every accepted record that is still here, in Wallet or not. Empty while no message is about a fee. */
+    @Query("SELECT payload FROM outbox_item WHERE EXISTS(SELECT 1 FROM fee_message)")
+    fun acceptedRecords(): Flow<List<String>>
+
+    /** With [all] also those that Wallet has not confirmed. */
+    @Query("SELECT payload FROM outbox_item WHERE cardId = :cardId AND (:all OR status = 'SENT')")
+    suspend fun recordsOf(cardId: Long, all: Boolean): List<String>
 
     /** In the user's order. */
     @Query("SELECT * FROM fee_type ORDER BY `order`, id")

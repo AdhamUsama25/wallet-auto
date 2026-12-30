@@ -176,7 +176,7 @@ fee = \min\left(20,\ \max\left(0.50,\ \mathrm{round}(0.001 \times amount,\ 2)\ri
 | FEE-4 | Acceptance creates a second record with a negative amount, on the same account and at the same message time. |
 | FEE-5 | The fee record uses the category and labels of its fee type, not those of the transaction. The default category is `Charges, Fees`: the app finds it by name during setup and stores its ID. If it is not found, the user is asked to choose one. |
 | FEE-6 | `counterParty` is the fee type name, such as `InstaPay`. The description is the fee type name followed by “fee” and the reference number, or the merchant name if there is no reference. |
-| FEE-7 | When the bank sends a separate fee message, the app looks in Wallet for a fee of the same value in the last 10 minutes. If it finds one, the card shows an “Already recorded” warning. |
+| FEE-7 | When the bank sends a separate fee message, the app looks in Wallet for a fee of the same value in the last 10 minutes. If it finds one, the card shows an “Already recorded” warning. Accepted fees that are not in Wallet yet count too. The search runs in the background and sends only the account and the times: the app compares the value itself. An edit of the account, amount or time starts a new search. |
 | FEE-8 | The user can add, edit and disable fee types in settings. Each has a name, a calculation (percentage with minimum and maximum, fixed amount, or manual), a category, labels and the transaction types that turn it on automatically. |
 | FEE-9 | Each card has one fee in the first release. If several fee types match, the first in the user’s order is used. |
 
@@ -230,7 +230,7 @@ The integration targets version 2.3.0 at the base URL `https://rest.budgetbakers
 | `GET /v1/api/categories` | List categories |
 | `GET /v1/api/labels` | List labels |
 | `POST /v1/api/records` | Create the transaction and its fee, up to 50 records per request |
-| `GET /v1/api/records` | Look a record up before resending |
+| `GET /v1/api/records` | Look a record up before resending, and look for a fee that is recorded already (FEE-7) |
 
 ### Record data
 
@@ -312,6 +312,7 @@ The Room database is the source of truth inside the app. Amounts are stored as w
 | `processed_fingerprint` | hash, processedAt | Holds no message data. Deleted after 30 days, once the next scan cannot reach the message |
 | `review_card` | id, smsId, type, amountMinor, currency, merchant, last4, refNumber, bodyTime, accountId, categoryId, labelIds, note, occurredAt, status, editedFields, linkNumber | One card per message |
 | `card_fee` | cardId, feeTypeId, enabled, amountMinor, isManual | At most one row per card. No row means no fee |
+| `fee_message` | cardId, amountMinor, currency, searchedFor, found | FEE-7. Only for a message about a fee. `found` counts only while `searchedFor` still fits the card |
 | `fee_type` | id, name, method, rate, fixedMinor, minMinor, maxMinor, autoForTypes, categoryId, labelIds, order, enabled | `method` is percentage, fixed or manual. An empty `categoryId` means the user still has to choose one |
 | `outbox_item` | id, cardId, kind, payload, status, walletRecordId, attempts, lastError | Unique on cardId and kind (`MAIN` or `FEE`) |
 | `account_mapping` | id, sender, kind, digits, label, accountId | Unique on sender and digits |

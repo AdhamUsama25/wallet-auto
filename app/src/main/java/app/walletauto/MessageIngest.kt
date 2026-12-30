@@ -1,6 +1,7 @@
 package app.walletauto
 
 import android.content.Context
+import app.walletauto.data.FeeMessage
 import app.walletauto.data.ReviewCard
 import app.walletauto.data.SmsMessage
 import app.walletauto.data.TransactionType
@@ -46,7 +47,10 @@ class MessageIngest @Inject constructor(
         var cardId: Long? = null
         dao.inTransaction {
             cardId = dao.insertIfNew(message) { smsId -> cardOf(parsed, smsId, messageTime(knownSentAt, receivedAt)) }
-                ?.also { enricher.recalculate(it) }
+                ?.also { id ->
+                    enricher.recalculate(id)
+                    (result as? NotUnderstood)?.fee?.let { dao.save(FeeMessage(id, it.amountMinor, it.currency)) }
+                }
         }
         return cardId
     }

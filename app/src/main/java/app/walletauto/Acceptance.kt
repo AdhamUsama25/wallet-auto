@@ -145,7 +145,10 @@ class Acceptance @Inject constructor(
         var deleted = false
         dao.inTransaction {
             deleted = dao.card(cardId)?.status in CHANGEABLE
-            if (deleted) dao.deleteCard(cardId, now)
+            if (deleted) {
+                dao.keepFoundFees(cardId, all = false)
+                dao.deleteCard(cardId, now)
+            }
         }
         return deleted
     }

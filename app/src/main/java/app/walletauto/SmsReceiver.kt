@@ -24,7 +24,10 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val cardId = messages.ingest(sms.sender, sms.text, sms.sentAt, receivedAt)
-                if (cardId != null) notifications.show(listOf(cardId))
+                if (cardId != null) {
+                    notifications.show(listOf(cardId))
+                    FeeSearchWorker.start(context) // last, so that it delays neither the card nor its notification
+                }
             } finally {
                 pending.finish()
             }

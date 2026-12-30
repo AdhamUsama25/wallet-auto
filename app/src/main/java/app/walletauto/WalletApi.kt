@@ -54,7 +54,7 @@ interface WalletApi {
         @Query("limit") limit: Int = 200, // the most the API allows
     ): Response<ResponseBody>
 
-    /** [recordsLike] reads the answer. */
+    /** [recordsBetween] reads the answer. */
     @GET("v1/api/records")
     suspend fun records(
         @Header("Authorization") authorization: String,
@@ -62,7 +62,7 @@ interface WalletApi {
         @Query("recordDate") recordDate: List<String>, // up to two conditions, and both apply
         @Query("offset") offset: Int,
         @Query("limit") limit: Int = 200,
-        @Query("source") source: String = "rest",
+        @Query("source") source: String? = "rest",
     ): Response<ResponseBody>
 
     /** [recordResults] reads the answer. */
@@ -281,11 +281,20 @@ fun walletRecord(json: JSONObject): WalletRecord {
  * Null while Wallet is syncing, because a record may still be on its way (API-3).
  * Throws [HttpException], [IOException] or [JSONException] if any page fails, so "not found" is never a guess.
  */
-suspend fun WalletApi.recordsLike(record: WalletRecord, token: String): List<WalletRecord>? {
-    val second = listOf("gte.${record.time}", "lt.${record.time.plusSeconds(1)}")
+suspend fun WalletApi.recordsLike(record: WalletRecord, token: String): List<WalletRecord>? =
+    recordsBetween(record.accountId, record.time, record.time, token)
+
+/**
+ * [recordsLike] for every second from [first] to [last], both included. [source] is "rest" for the records of this API,
+ * or null for all.
+ */
+suspend fun WalletApi.recordsBetween(
+    accountId: String, first: Instant, last: Instant, token: String, source: String? = "rest",
+): List<WalletRecord>? {
+    val times = listOf("gte.$first", "lt.${last.plusSeconds(1)}")
     var syncing = false
     val found = everyPage("records") { offset ->
-        records(bearer(token), record.accountId, second, offset).also {
+        records(bearer(token), accountId, times, offset, source = source).also {
             if (it.headers()["X-Sync-In-Progress"]?.trim().equals("true", ignoreCase = true)) syncing = true
         }
     }

@@ -108,6 +108,54 @@ class SmsParserTest {
         ).forEach { assertNotNull(it, parser.parse("CIB", it)) }
     }
 
+    /** Invented: no real fee message of CIB was available. */
+    @Test
+    fun readsWhatAMessageAboutAFeeWasFor() {
+        mapOf(
+            "تم خصم رسوم بمبلغ 1.25 جم من حسابك المنتهي بـ ****1111 الرصيد المتاح 400.00 جم" to "EGP",
+            "تم خَصم رســوم تحويل لحظي بقيمة ١٫٢٥ جم".replace('٫', '.') to "EGP",
+            "تم خصم مبلغ 1.25 جم من حسابك المنتهي بـ ****1111 مقابل رسوم تحويل لحظي" to "EGP",
+            "تم خصم مبلغ EGP 1.25 كعمولة. الرصيد المتاح EGP 400.00" to "EGP",
+            "تم خصم العمولة: 1.25 جنيه من حسابك" to "EGP",
+            "مصاريف إدارية بمبلغ 1.25 من حسابك" to null,
+            "A transfer fee of EGP 1.25 was charged to your account ending with 1111. Balance EGP 400.00" to "EGP",
+            "USD 1.25 was deducted from your account as a Service Fee" to "USD",
+            "Your account was charged LE 1.25 fees, call 19666" to "EGP",
+        ).forEach { (text, currency) -> assertEquals(text, FeeInText(-125, currency), fee(text)) }
+    }
+
+    @Test
+    fun aMessageThatOnlyMentionsAFeeIsNotAboutOne() {
+        val purchase = messages.getValue("CIB_DEBIT_PURCHASE")
+        // Fits a template, so it is a purchase whatever else it says.
+        assertEquals(-6_000L, (parser.parse("CIB", "$purchase رسوم 5 جم") as ParsedSms).amountMinor)
+        listOf(
+            purchase.replace("60.00", "60,00") + " رسوم 5 جم",
+            "تم خصم 500 جم من حسابك",
+            "تم خصم 500 جم عند SAMPLE رسوم",
+            "تم خصم 500 جم ورسوم 5 جم من حسابك",
+            "تم خصم 500 جم رسوم 5 جم",
+            "تم خصم 500 جم شامل الرسوم",
+            "تم خصم 500 جم بدون رسوم",
+            "تم تحويل 500 جم من حسابك، الرسوم على المرسل",
+            "تم خصم 500 جم من حسابك. تطبق الرسوم حسب التعريفة",
+            "تم خصم 500 جم ثمن رسومات",
+            "تم رد رسوم بمبلغ 5 جم الى حسابك",
+            "Instant purchase of EGP 500.00 from SAMPLE STORE fees apply",
+            "Paid EGP 500.00 at SCHOOL FEES OFFICE",
+            "Paid EGP 500.00 to SAMPLE COFFEE",
+            "Paid EGP 500.00 plus a fee",
+            "Your refund of a EGP 5.00 fee has been processed",
+            "No fee was charged for EGP 500.00",
+            "A fee of $5.00 was charged",
+        ).forEach {
+            assertNull(it, fee(it))
+            assertTrue(it, parser.parse("CIB", it) is NotUnderstood)
+        }
+    }
+
+    private fun fee(text: String) = (parser.parse("CIB", text) as NotUnderstood).fee
+
     @Test
     fun unknownMessageWithAnAmountIsNotUnderstoodAndKeepsItsText() {
         val purchase = messages.getValue("CIB_DEBIT_PURCHASE")

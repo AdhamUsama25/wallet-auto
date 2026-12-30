@@ -33,6 +33,7 @@ class CatchUpWorker(context: Context, parameters: WorkerParameters) : CoroutineW
         // For a card that was accepted just before the app was killed, or that is waiting for its missing part.
         SyncWorker.start(applicationContext)
         EntryPointAccessors.fromApplication(applicationContext, Dependencies::class.java).inboxScan().run()
+        FeeSearchWorker.start(applicationContext) // for the new cards, and for a search that was stopped by a pause
         return Result.success()
     }
 
