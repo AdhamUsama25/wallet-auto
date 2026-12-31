@@ -14,12 +14,17 @@ class StringsTest {
         assertEquals(english, names("values-ar"))
     }
 
-    private fun names(folder: String): Set<String> {
+    /** Each name with its placeholders, because a missing one hides an amount or a name. */
+    private fun names(folder: String): Map<String, List<String>> {
         val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(File("src/main/res/$folder/strings.xml"))
             .documentElement.getElementsByTagName("*")
         return (0 until nodes.length)
-            .mapNotNull { nodes.item(it).attributes.getNamedItem("name")?.nodeValue }
-            .toSet()
+            .map(nodes::item)
+            .associate { node ->
+                assertTrue(node.textContent.isNotBlank())
+                val placeholders = Regex("%(?:[0-9]\\$)?s").findAll(node.textContent).map { it.value }
+                node.attributes.getNamedItem("name").nodeValue to placeholders.sorted().toList()
+            }
     }
 }

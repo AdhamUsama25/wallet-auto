@@ -1,7 +1,5 @@
 package app.walletauto
 
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import android.text.format.DateFormat.is24HourFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -202,8 +200,7 @@ fun EditCardScreen(
                 Column(wide, Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.edit_main_locked))
                     card.amountMinor?.let {
-                        val amount = BidiFormatter.getInstance().unicodeWrap(displayAmount(it, currency), TextDirectionHeuristics.LTR)
-                        Detail(R.string.edit_amount, amount)
+                        Detail(R.string.edit_amount, displayAmount(it, currency))
                     }
                     Detail(R.string.edit_merchant, card.merchant.orEmpty())
                     Detail(R.string.card_account, namesOf(names, CacheKind.ACCOUNT, setOfNotNull(card.accountId)))
@@ -231,7 +228,7 @@ fun EditCardScreen(
                             Text(
                                 stringResource(
                                     R.string.edit_original_amount,
-                                    BidiFormatter.getInstance().unicodeWrap(original, TextDirectionHeuristics.LTR),
+                                    isolate(original),
                                     currency!!,
                                 ),
                             )
@@ -258,7 +255,6 @@ fun EditCardScreen(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(choosingType) },
                     supportingText = problem(CardField.TYPE),
                     isError = CardField.TYPE in problems,
-                    singleLine = true,
                 )
                 ExposedDropdownMenu(choosingType, { choosingType = false }) {
                     for (choice in TransactionType.entries) {

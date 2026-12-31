@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -224,12 +225,14 @@ fun NotRecordedScreen(
         bottomBar = { MainBar("notRecorded", count, warn, open) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            paused?.let { PausedBanner(it) { open("token") } }
-            if (filter.on || filtered?.let { it.filter.on || it.cards.isNotEmpty() } == true) {
-                FilterBar(filter, NOT_RECORDED_STATES, accounts, names, cards.orEmpty().size, {
-                    viewModel.show(it)
-                    list.requestScrollToItem(0)
-                }, Modifier.padding(horizontal = 16.dp))
+            AboveCards {
+                paused?.let { PausedBanner(it) { open("token") } }
+                if (filter.on || filtered?.let { it.filter.on || it.cards.isNotEmpty() } == true) {
+                    FilterBar(filter, NOT_RECORDED_STATES, accounts, names, cards.orEmpty().size, {
+                        viewModel.show(it)
+                        list.requestScrollToItem(0)
+                    }, Modifier.padding(horizontal = 16.dp))
+                }
             }
             if (cards == null) return@Column
             LazyColumn(
@@ -254,16 +257,16 @@ fun NotRecordedScreen(
                     val id = item.card.id
                     CardItem(item, names, feeTypes, notice = { NotRecordedReason(item) }) {
                         FlowRow(Modifier.align(Alignment.End)) {
-                            TextButton({ openCard = id }) { Text(stringResource(R.string.review_open_message)) }
-                            if (item.canEdit) TextButton({ open("edit/$id") }) { Text(stringResource(R.string.review_edit)) }
+                            CardButton(item.card, R.string.review_open_message) { openCard = id }
+                            if (item.canEdit) CardButton(item.card, R.string.review_edit) { open("edit/$id") }
                         }
                         FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
-                            if (item.canDelete) DeleteButton(R.string.token_delete) { deleting = id }
+                            if (item.canDelete) DeleteButton(R.string.token_delete, item.card) { deleting = id }
                             if (item.canRetry) {
                                 Button({
                                     if (errorOf(item.items) == SendError.SIMILAR_RECORD) confirming = id
                                     else viewModel.retry(id)
-                                }) { Text(stringResource(R.string.retry)) }
+                                }, Modifier.onCard(R.string.retry, item.card)) { Text(stringResource(R.string.retry)) }
                             }
                         }
                     }
@@ -313,6 +316,7 @@ internal fun MainBar(current: String, notRecorded: Int, warn: Boolean, open: (ro
                 Text(
                     stringResource(title),
                     if (badge != null) Modifier.semantics { contentDescription = description } else Modifier,
+                    textAlign = TextAlign.Center, // two lines in a large font
                 )
             },
         )

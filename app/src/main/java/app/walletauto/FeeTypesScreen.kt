@@ -91,7 +91,7 @@ fun FeeTypesScreen(
         }
         itemsIndexed(types, key = { _, type -> type.id }) { index, type ->
             OrderedRow(
-                index, types.lastIndex, type.name, type.id == moved, type.enabled, R.string.fee_type_enable,
+                index, types.lastIndex, isolate(type.name), type.id == moved, type.enabled, R.string.fee_type_enable,
                 onEnable = { viewModel.enable(type, it) },
                 onMove = {
                     moved = type.id

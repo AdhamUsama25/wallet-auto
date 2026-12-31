@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -143,7 +144,7 @@ fun SettingsScreen(
                                 for ((message, name) in it) {
                                     val text = stringResource(message)
                                     Text(
-                                        if (name == null) text else stringResource(R.string.card_detail, name, text),
+                                        if (name == null) text else stringResource(R.string.card_detail, isolate(name), text),
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -213,7 +214,7 @@ class InstaPayMarkersViewModel @Inject constructor(private val settings: Setting
 /** Only the body. */
 @Composable
 fun InstaPayMarkersScreen(modifier: Modifier = Modifier, viewModel: InstaPayMarkersViewModel = hiltViewModel()) {
-    var typed by remember { mutableStateOf("") }
+    var typed by rememberSaveable { mutableStateOf("") }
     var problem by remember { mutableStateOf<Int?>(null) }
     fun add() {
         problem = viewModel.add(typed)
@@ -242,7 +243,7 @@ fun InstaPayMarkersScreen(modifier: Modifier = Modifier, viewModel: InstaPayMark
         if (viewModel.markers.isEmpty()) Text(stringResource(R.string.instapay_none), Modifier.padding(16.dp))
         for (marker in viewModel.markers.sorted()) {
             ListItem(
-                headlineContent = { Text(marker) },
+                headlineContent = { Text(isolate(marker)) },
                 trailingContent = {
                     val description = stringResource(R.string.edit_remove, marker)
                     TextButton({ viewModel.remove(marker) }, Modifier.semantics { contentDescription = description }) {

@@ -1,7 +1,6 @@
 package app.walletauto
 
 import android.content.Context
-import android.text.BidiFormatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
@@ -181,7 +182,7 @@ fun RulesScreen(
             },
             dismissButton = { TextButton({ deleting = null }) { Text(stringResource(R.string.cancel)) } },
             title = { Text(stringResource(R.string.rule_delete)) },
-            text = { Text(conditionOf(rule)) },
+            text = { Text(conditionOf(rule), Modifier.verticalScroll(rememberScrollState())) },
         )
     }
 }
@@ -194,7 +195,7 @@ private fun conditionOf(rule: Rule): String {
         RuleOperator.CONTAINS -> R.string.rule_name_contains
         RuleOperator.STARTS_WITH -> R.string.rule_name_starts
         RuleOperator.REGEX -> R.string.rule_name_matches
-    }?.let { stringResource(it, BidiFormatter.getInstance().unicodeWrap(rule.pattern.orEmpty())) }
+    }?.let { stringResource(it, isolate(rule.pattern.orEmpty())) }
     return listOfNotNull(name, rule.transactionType?.let { stringResource(typeName(it)) }).joinToString(" · ")
 }
 
@@ -352,7 +353,7 @@ private fun Preview(rule: Rule, rules: List<Rule>, names: List<WalletCacheItem>,
     for (card in found.orEmpty()) {
         ListItem(
             headlineContent = {
-                Text(card.merchant?.let(BidiFormatter.getInstance()::unicodeWrap) ?: stringResource(typeName(card.type)))
+                Text(card.merchant?.let(::isolate) ?: stringResource(typeName(card.type)))
             },
             supportingContent = { Column { Results(card.categoryId, card.labelIds, card.note, names) } },
             trailingContent = {

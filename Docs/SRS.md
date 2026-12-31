@@ -350,7 +350,7 @@ Publishing on Google Play remains possible later: budget apps are [among the exc
 | NFR-5 | An optional biometric lock when the app opens, off by default, with the phone’s screen lock as a fallback. The app locks each time it leaves the screen, and turning the lock on or off needs an unlock too. While it is on, the content is hidden in the recent apps view and screenshots are blocked. Without a screen lock on the phone there is nothing to ask for: the option cannot be turned on, and if the screen lock was removed later, the app opens and the settings say so. Receiving, scanning, sending and notifications (CARD-7) do not change. |
 | NFR-6 | A message is parsed within 500 milliseconds, and the review screen opens within 2 seconds with 1,000 cards. |
 | NFR-7 | No card or acceptance is lost when the app closes or the phone restarts. |
-| NFR-8 | The interface is available in Arabic (RTL) and English, and times use the phone’s time zone. |
+| NFR-8 | The interface is available in Arabic (RTL) and English. It follows the phone’s language, and from Android 13 the phone’s settings can give the app its own. Times use the phone’s time zone, also when it changes while the app is open. Amounts, digits and names keep their order in mixed text. The marks for that exist on the screen only, never in saved, sent or copied data. |
 | NFR-9 | Supports Android 8 (API 26) and later. |
 
 ## Acceptance tests

@@ -23,6 +23,13 @@ android {
         compose = true
     }
 
+    androidResources {
+        // The languages offered in Android's settings. The filter drops the many languages of the libraries, which would
+        // otherwise count as the app's: a phone set to French, then Arabic, would show English.
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "ar")
+    }
+
     // The parser tests run on both, because the desktop and Android have different regex engines.
     sourceSets {
         for (name in listOf("test", "androidTest")) {

@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteConstraintException
 import android.provider.Telephony.Sms
-import android.text.BidiFormatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -254,11 +253,11 @@ fun AccountLinksScreen(
                     Text(if (account == null) stringResource(R.string.edit_not_set) else accountName(names, account))
                 },
                 Modifier.clickable(role = Role.Button) { pickingDefaultFor = sender.address },
-                overlineContent = { Text(shown(sender.address)) },
+                overlineContent = { Text(isolate(sender.address)) },
                 supportingContent = if (account != null && isGone(account)) { { GoneWarning() } } else null,
                 trailingContent = if (account == null) null else {
                     {
-                        val description = stringResource(R.string.edit_remove, shown(sender.address))
+                        val description = stringResource(R.string.edit_remove, isolate(sender.address))
                         TextButton(
                             { newDefault = sender.address to null },
                             Modifier.semantics { contentDescription = description },
@@ -283,8 +282,8 @@ fun AccountLinksScreen(
     }
     newDefault?.let { (address, account) ->
         Confirm(
-            if (account == null) stringResource(R.string.links_remove_default, shown(address))
-            else stringResource(R.string.links_set_default, accountName(names, account), shown(address)),
+            if (account == null) stringResource(R.string.links_remove_default, isolate(address))
+            else stringResource(R.string.links_set_default, accountName(names, account), isolate(address)),
             if (account == null) R.string.sender_remove else R.string.edit_save,
             viewModel,
             { setDefaultAccount(address, account) },
@@ -298,8 +297,7 @@ private fun Number(link: AccountMapping, modifier: Modifier = Modifier, buttons:
     modifier,
     supportingContent = {
         val details = listOf(link.label.orEmpty(), stringResource(kindName(link.kind)), link.sender)
-        val bidi = BidiFormatter.getInstance()
-        Text(details.filter { it.isNotEmpty() }.joinToString(" · ") { bidi.unicodeWrap(it) })
+        Text(details.filter { it.isNotEmpty() }.joinToString(" · ") { isolate(it) })
     },
     trailingContent = { Row { buttons() } },
 )
@@ -309,7 +307,7 @@ private fun GoneWarning() = Text(stringResource(R.string.links_account_gone), co
 
 @Composable
 private fun accountName(names: List<WalletCacheItem>, id: String): String =
-    BidiFormatter.getInstance().unicodeWrap(namesOf(names, CacheKind.ACCOUNT, setOf(id)))
+    namesOf(names, CacheKind.ACCOUNT, setOf(id))
 
 /** Adds the link of [draft], or edits it if it has an ID. [onChange] gets null to close the form. */
 @Composable
@@ -392,7 +390,7 @@ private fun LinkForm(
                     // Only from this list: ingest compares the sender exactly. A link can outlive its sender.
                     Choice(
                         R.string.link_sender, link.sender, (listOf("") + senders + link.sender).distinct(),
-                        { if (it.isEmpty()) stringResource(R.string.link_any_sender) else shown(it) },
+                        { if (it.isEmpty()) stringResource(R.string.link_any_sender) else isolate(it) },
                     ) { onChange(draft.copy(sender = it)) }
                     OutlinedTextField(
                         draft.label.orEmpty(),
@@ -432,7 +430,6 @@ internal fun <T> Choice(label: Int, value: T, choices: List<T>, name: @Composabl
             readOnly = true,
             label = { Text(stringResource(label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            singleLine = true,
         )
         ExposedDropdownMenu(expanded, { expanded = false }) {
             for (choice in choices) {

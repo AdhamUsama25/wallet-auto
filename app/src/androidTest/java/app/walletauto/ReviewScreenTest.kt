@@ -1,6 +1,8 @@
 package app.walletauto
 
 import android.content.Context
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
@@ -63,6 +66,23 @@ import org.junit.runner.RunWith
 
 private const val NAME = "review-test.db"
 private const val SENT = 1_798_000_000_000
+
+/** Does [action] as TalkBack does: through the accessibility tree, on the control that it would call [name]. */
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.asScreenReader(
+    name: String, action: Int = AccessibilityNodeInfo.ACTION_CLICK, arguments: Bundle? = null,
+) {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    fun AccessibilityNodeInfo.children() = (0 until childCount).mapNotNull(::getChild)
+    fun AccessibilityNodeInfo.names(): List<String> = contentDescription?.let { listOf(it.toString()) }
+        ?: (listOfNotNull(text?.toString()) + children().flatMap { it.names() })
+    fun AccessibilityNodeInfo.find(): AccessibilityNodeInfo? = children().firstNotNullOfOrNull { it.find() }
+        ?: takeIf { isEnabled && actionList.any { it.id == action } && name in names() }
+    waitUntil("a screen reader finds $name", 5_000) {
+        automation.rootInActiveWindow?.find()?.performAction(action, arguments) == true
+    }
+    waitForIdle()
+}
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -384,6 +404,31 @@ class ReviewScreenTest {
         node(text(R.string.fee_edit)).performClick()
         waitFor(R.string.fee_title)
         value().assert(hasText("EGP"))
+    }
+
+    /** The names tell the cards apart. */
+    @Test
+    fun aScreenReaderCanAcceptEditAndRejectTheRightCard() {
+        cache("a1" to "Everyday")
+        val accepted = addTo("a1", "FIRST", SENT)
+        val edited = addTo("a1", "SECOND", SENT + 1)
+        show()
+        waitFor("FIRST")
+        fun use(button: Int, merchant: String) =
+            rule.asScreenReader(context.getString(R.string.card_detail, text(button), "$merchant, -1,250.00 EGP"))
+        use(R.string.card_accept, "FIRST")
+        rule.waitUntilDoesNotExist(hasText("FIRST"), 5_000)
+        assertEquals(CardStatus.QUEUED, runBlocking { db.dao().card(accepted) }!!.status)
+        assertEquals(CardStatus.PENDING, runBlocking { db.dao().card(edited) }!!.status)
+
+        use(R.string.review_edit, "SECOND")
+        assertEquals("edit/$edited", opened)
+
+        use(R.string.card_reject, "SECOND")
+        rule.waitUntilExactlyOneExists(isDialog(), 5_000)
+        rule.asScreenReader(text(R.string.card_reject))
+        waitFor(R.string.review_empty)
+        assertNull(runBlocking { db.dao().card(edited) })
     }
 
     /** T12 and T24 */

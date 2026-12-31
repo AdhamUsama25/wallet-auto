@@ -2,8 +2,6 @@ package app.walletauto
 
 import android.content.Context
 import android.provider.Telephony.Sms
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -93,14 +92,17 @@ fun SendersScreen(modifier: Modifier = Modifier, viewModel: SendersViewModel = h
         if (chosen.isNotEmpty()) item { Header(R.string.senders_chosen) }
         items(chosen, key = { "chosen " + it.address }) { sender ->
             ListItem(
-                headlineContent = { Text(shown(sender.address)) },
+                headlineContent = { Text(isolate(sender.address)) },
                 supportingContent = if (sender.enabled) null else {
                     { Text(stringResource(R.string.sender_disabled)) }
                 },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ viewModel.remove(sender.address) }) { Text(stringResource(R.string.sender_remove)) }
-                        val description = stringResource(R.string.sender_enable, shown(sender.address))
+                        val remove = stringResource(R.string.edit_remove, isolate(sender.address))
+                        TextButton({ viewModel.remove(sender.address) }, Modifier.semantics { contentDescription = remove }) {
+                            Text(stringResource(R.string.sender_remove))
+                        }
+                        val description = stringResource(R.string.sender_enable, isolate(sender.address))
                         Switch(
                             sender.enabled,
                             { viewModel.enable(sender.address, it) },
@@ -118,9 +120,12 @@ fun SendersScreen(modifier: Modifier = Modifier, viewModel: SendersViewModel = h
             if (found.isEmpty()) item { Text(stringResource(R.string.senders_none), Modifier.padding(16.dp)) }
             items(found, key = { "found $it" }) { address ->
                 ListItem(
-                    headlineContent = { Text(shown(address)) },
+                    headlineContent = { Text(isolate(address)) },
                     trailingContent = {
-                        Button({ viewModel.choose(address) }) { Text(stringResource(R.string.sender_choose)) }
+                        val choose = stringResource(R.string.card_detail, stringResource(R.string.sender_choose), isolate(address))
+                        Button({ viewModel.choose(address) }, Modifier.semantics { contentDescription = choose }) {
+                            Text(stringResource(R.string.sender_choose))
+                        }
                     },
                 )
             }
@@ -128,14 +133,10 @@ fun SendersScreen(modifier: Modifier = Modifier, viewModel: SendersViewModel = h
     }
 }
 
-/** Without this, Arabic shows the plus sign of "+20100" on the wrong side. */
-internal fun shown(address: String): String =
-    BidiFormatter.getInstance().unicodeWrap(address, TextDirectionHeuristics.LTR)
-
 @Composable
 internal fun Header(title: Int) = Text(
     stringResource(title),
-    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
     color = MaterialTheme.colorScheme.primary,
     style = MaterialTheme.typography.titleSmall,
 )

@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import android.util.Log
 import app.walletauto.data.CardStatus
 import app.walletauto.data.ReviewCard
@@ -93,11 +91,8 @@ class CardNotifications @Inject constructor(
         if (card.type == TransactionType.NOT_UNDERSTOOD) {
             builder.setContentTitle(type).setContentText(context.getString(R.string.notification_incomplete))
         } else {
-            val bidi = BidiFormatter.getInstance()
-            // Left to right, or Arabic moves the sign to the other end.
-            val amount = card.amountMinor?.let { displayAmount(it, card.currency) }
-            builder.setContentTitle(amount?.let { bidi.unicodeWrap(it, TextDirectionHeuristics.LTR) } ?: type)
-                .setContentText(card.merchant?.let(bidi::unicodeWrap) ?: type)
+            builder.setContentTitle(card.amountMinor?.let { isolate(displayAmount(it, card.currency)) } ?: type)
+                .setContentText(card.merchant?.let(::isolate) ?: type)
         }
         return builder.setPublicVersion(withoutDetails(alert, card.id, R.string.notification_new_card)).build()
     }

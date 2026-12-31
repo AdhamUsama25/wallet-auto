@@ -147,7 +147,7 @@
     <string name="card_other_currency">أدخل المبلغ بعملة الحساب: %s.</string>
     <string name="fee_recorded_title">مسجلة بالفعل</string>
     <string name="fee_recorded_text">يوجد في Wallet أو بانتظار الإرسال سجل بالمبلغ والحساب نفسيهما، ووقته خلال الدقائق العشر السابقة لهذه الرسالة. إذا كان لهذه الرسوم نفسها فارفض البطاقة، وإلا ستُسجَّل مرتين.</string>
-    <string name="card_no_category">بدون تصنيف. ستسجلها Wallet بتصنيف غير معروف.</string>
+    <string name="card_no_category">بدون تصنيف. سيسجلها Wallet بتصنيف غير معروف.</string>
     <string name="card_accept">قبول</string>
     <string name="card_reject">رفض</string>
     <string name="reject_title">هل تريد رفض هذه البطاقة؟</string>

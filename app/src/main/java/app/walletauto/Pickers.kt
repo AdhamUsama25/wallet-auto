@@ -162,7 +162,7 @@ private fun Picker(
                     items(choices.orEmpty(), key = { it.id }) { choice ->
                         val on = choice.id in selected
                         ListItem(
-                            headlineContent = { Text(choice.name) },
+                            headlineContent = { Text(isolate(choice.name)) },
                             Modifier.then(
                                 if (onDone == null) Modifier.selectable(on, role = Role.RadioButton) { onTap(choice.id) }
                                 else Modifier.toggleable(on, role = Role.Checkbox) { onTap(choice.id) },

@@ -1,6 +1,8 @@
 package app.walletauto
 
 import android.content.Context
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -127,6 +129,22 @@ class EditCardScreenTest {
         for (shown in listOf(text(R.string.type_ipn_in), "Everyday", "Food", "Home and Work")) {
             rule.onNodeWithText(shown, substring = true).performScrollTo().assertIsDisplayed()
         }
+    }
+
+    /** With no look at the screen. */
+    @Test
+    fun aScreenReaderCanChangeTheAmountAndTheAccountAndSave() {
+        show()
+        val amount = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "75.5")
+        }
+        rule.asScreenReader(text(R.string.edit_amount), AccessibilityNodeInfo.ACTION_SET_TEXT, amount)
+        rule.asScreenReader(text(R.string.card_account))
+        rule.asScreenReader("Everyday")
+        rule.asScreenReader(text(R.string.edit_save))
+        rule.waitUntil(5_000) { closed }
+        assertEquals(-7_550L, card()!!.amountMinor)
+        assertEquals("a1", card()!!.accountId)
     }
 
     /** MAP-4. The choice is saved with the card, and the link itself only on acceptance. */

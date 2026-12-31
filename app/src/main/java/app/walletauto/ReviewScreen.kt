@@ -1,10 +1,9 @@
 package app.walletauto
 
+import android.content.ClipData
 import android.content.Context
 import android.icu.text.DateFormat
 import android.icu.text.ListFormatter
-import android.text.BidiFormatter
-import android.text.TextDirectionHeuristics
 import android.text.format.DateFormat.is24HourFormat
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -45,11 +45,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
@@ -224,13 +229,15 @@ fun ReviewScreen(
         bottomBar = { MainBar("review", notRecorded, warn, open) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            paused?.let { PausedBanner(it) { open("token") } }
-            // A filter that is not on anymore may still have given the empty list, which is about to change.
-            if (filter.on || filtered?.let { it.filter.on || it.cards.isNotEmpty() } == true) {
-                FilterBar(filter, REVIEW_STATES, accounts, names, cards.orEmpty().size, {
-                    viewModel.show(it)
-                    list.requestScrollToItem(0)
-                }, Modifier.padding(horizontal = 16.dp))
+            AboveCards {
+                paused?.let { PausedBanner(it) { open("token") } }
+                // A filter that is not on anymore may still have given the empty list, which is about to change.
+                if (filter.on || filtered?.let { it.filter.on || it.cards.isNotEmpty() } == true) {
+                    FilterBar(filter, REVIEW_STATES, accounts, names, cards.orEmpty().size, {
+                        viewModel.show(it)
+                        list.requestScrollToItem(0)
+                    }, Modifier.padding(horizontal = 16.dp))
+                }
             }
             when {
                 cards == null -> {}
@@ -251,16 +258,20 @@ fun ReviewScreen(
                             }
                         }) { missing ->
                             FlowRow(Modifier.align(Alignment.End)) {
-                                TextButton({ openCard = id }) { Text(stringResource(R.string.review_open_message)) }
-                                TextButton({ openFee = id }) {
-                                    Text(stringResource(if (item.fee?.enabled == true) R.string.fee_edit else R.string.fee_add))
+                                CardButton(item.card, R.string.review_open_message) { openCard = id }
+                                CardButton(item.card, if (item.fee?.enabled == true) R.string.fee_edit else R.string.fee_add) {
+                                    openFee = id
                                 }
-                                TextButton({ open("edit/$id") }) { Text(stringResource(R.string.review_edit)) }
+                                CardButton(item.card, R.string.review_edit) { open("edit/$id") }
                             }
                             FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp)) {
-                                DeleteButton(R.string.card_reject) { rejecting = id }
+                                DeleteButton(R.string.card_reject, item.card) { rejecting = id }
                                 // The account's currency is not known until the names are loaded.
-                                Button({ viewModel.accept(id) }, enabled = names != null && missing.isEmpty()) {
+                                Button(
+                                    { viewModel.accept(id) },
+                                    Modifier.onCard(R.string.card_accept, item.card),
+                                    enabled = names != null && missing.isEmpty(),
+                                ) {
                                     Text(stringResource(R.string.card_accept))
                                 }
                             }
@@ -312,6 +323,16 @@ internal fun NoCards(filtered: Boolean, title: Int, hint: Int) = Column(
     Text(stringResource(if (filtered) R.string.filter_empty_hint else hint), textAlign = TextAlign.Center)
 }
 
+/** The banner and the filters. In a large font they get half of the height and scroll, or no room is left for the cards. */
+@Composable
+internal fun AboveCards(content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight / 2))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }.verticalScroll(rememberScrollState()),
+    content = content,
+)
+
 /** Shown until sending goes on, like the notification of [SendState]. */
 @Composable
 internal fun PausedBanner(reason: PauseReason, onOpenToken: () -> Unit) = Card(
@@ -346,9 +367,10 @@ internal fun CardItem(
         Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp), Arrangement.spacedBy(4.dp)) {
             notice()
             val type = stringResource(typeName(card.type))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // In a large font the amount gets its own line, or it would leave the name a few letters per line.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
-                    card.merchant?.let(BidiFormatter.getInstance()::unicodeWrap) ?: type,
+                    card.merchant?.let(::isolate) ?: type,
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -419,11 +441,27 @@ internal fun Missing(fields: Collection<CardField>, currency: String?, accountCu
 internal fun NoCategory(modifier: Modifier = Modifier) =
     Text(stringResource(R.string.card_no_category), modifier, color = MaterialTheme.colorScheme.tertiary)
 
+/** Tells a screen reader which card a button is about, because every card has the same buttons. */
 @Composable
-internal fun DeleteButton(label: Int, onClick: () -> Unit) =
-    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-        Text(stringResource(label))
-    }
+internal fun Modifier.onCard(label: Int, card: ReviewCard): Modifier {
+    val about = listOfNotNull(
+        card.merchant ?: stringResource(typeName(card.type)), card.amountMinor?.let { displayAmount(it, card.currency) },
+    )
+    val description = stringResource(R.string.card_detail, stringResource(label), about.joinToString(", "))
+    return semantics { contentDescription = description }
+}
+
+@Composable
+internal fun CardButton(card: ReviewCard, label: Int, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.onCard(label, card)) { Text(stringResource(label)) }
+
+/** [card] is null in a dialog, which has one button of its kind. */
+@Composable
+internal fun DeleteButton(label: Int, card: ReviewCard? = null, onClick: () -> Unit) = TextButton(
+    onClick,
+    if (card == null) Modifier else Modifier.onCard(label, card),
+    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+) { Text(stringResource(label)) }
 
 /** CARD-5 and CARD-9 */
 @Composable
@@ -431,20 +469,17 @@ internal fun DeleteDialog(
     card: ReviewCard, title: Int, text: Int, action: Int, onDelete: () -> Unit, onClose: () -> Unit,
 ) = AlertDialog(
     onClose,
-    { DeleteButton(action, onDelete) },
+    { DeleteButton(action, onClick = onDelete) },
     dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
     title = { Text(stringResource(title)) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             Text(
-                card.merchant?.let(BidiFormatter.getInstance()::unicodeWrap) ?: stringResource(typeName(card.type)),
+                card.merchant?.let(::isolate) ?: stringResource(typeName(card.type)),
                 style = MaterialTheme.typography.titleMedium,
             )
             card.amountMinor?.let {
-                Text(
-                    BidiFormatter.getInstance().unicodeWrap(displayAmount(it, card.currency), TextDirectionHeuristics.LTR),
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Text(isolate(displayAmount(it, card.currency)), style = MaterialTheme.typography.titleMedium)
             }
             Text(stringResource(text))
         }
@@ -454,11 +489,11 @@ internal fun DeleteDialog(
 /** Under the amount and drawn like it, because it becomes a second record. [currency] is the account's, like the record. */
 @Composable
 internal fun FeeLine(fee: CardFee, name: String?, currency: String?) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val label = stringResource(R.string.fee_separate)
         Text(
             if (name == null) label
-            else stringResource(R.string.card_detail, label, BidiFormatter.getInstance().unicodeWrap(name)),
+            else stringResource(R.string.card_detail, label, isolate(name)),
             Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -477,7 +512,7 @@ internal fun FeeLine(fee: CardFee, name: String?, currency: String?) {
 internal fun Detail(label: Int, value: String) {
     if (value.isEmpty()) return
     Text(
-        stringResource(R.string.card_detail, stringResource(label), BidiFormatter.getInstance().unicodeWrap(value)),
+        stringResource(R.string.card_detail, stringResource(label), isolate(value)),
         style = MaterialTheme.typography.bodyMedium,
     )
 }
@@ -496,7 +531,7 @@ internal fun TimeChanged(messageTime: Long) {
 @Composable
 internal fun namesOf(items: List<WalletCacheItem>?, kind: CacheKind, ids: Set<String>): String {
     if (items == null || ids.isEmpty()) return ""
-    val known = items.filter { it.kind == kind && it.id in ids }.map { it.name }
+    val known = items.filter { it.kind == kind && it.id in ids }.map { isolate(it.name) }
     val all = if (known.size == ids.size) known else known + stringResource(R.string.card_unknown_name)
     return ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(all)
 }
@@ -506,22 +541,40 @@ internal fun MessageDialog(body: String, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
     confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
     title = { Text(stringResource(R.string.review_message_title)) },
-    text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { MessageText(body) } },
+    text = {
+        val clipboard = LocalClipboard.current
+        // What is copied may be pasted into a rule or a card, so it must be the bank's own text.
+        val clean = remember(clipboard) {
+            object : Clipboard by clipboard {
+                override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                    val text = clipEntry?.clipData?.getItemAt(0)?.text
+                    val copied = text?.let { ClipEntry(ClipData.newPlainText(null, withoutMarks(it.toString()))) }
+                    clipboard.setClipEntry(copied ?: clipEntry)
+                }
+            }
+        }
+        CompositionLocalProvider(LocalClipboard provides clean) {
+            SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { MessageText(body) }
+        }
+    },
 )
 
 /** The direction follows the message, not the app's language. */
 @Composable
 internal fun MessageText(body: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) = Text(
-    body,
+    remember(body) { keepOrder(body) },
     modifier.fillMaxWidth(),
     maxLines = maxLines,
     overflow = TextOverflow.Ellipsis,
-    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+    style = MaterialTheme.typography.bodyMedium.copy(
+        textDirection = if (startsRtl(body)) TextDirection.Rtl else TextDirection.Ltr,
+    ),
 )
 
 /** Date and time in the app's language and the phone's 12 or 24 hour setting. */
 @Composable
 internal fun displayTime(time: Long): String {
+    clockChanges.collectAsStateWithLifecycle().value // read, so that a new time zone shows at once
     val hours = if (is24HourFormat(LocalContext.current)) "Hm" else "hma"
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(hours, locale, TimeZone.getDefault()) {

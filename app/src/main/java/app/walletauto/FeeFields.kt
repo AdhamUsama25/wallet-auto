@@ -3,6 +3,7 @@ package app.walletauto
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import app.walletauto.data.CardFee
 import app.walletauto.data.FeeType
 import app.walletauto.data.PendingCard
@@ -69,17 +71,16 @@ internal fun FeeFields(
     var choosing by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(choosing, { choosing = it }, wide) {
         OutlinedTextField(
-            types.find { it.id == draft.typeId }?.name ?: stringResource(R.string.edit_not_set),
+            types.find { it.id == draft.typeId }?.name?.let(::isolate) ?: stringResource(R.string.edit_not_set),
             {},
             Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
             readOnly = true,
             label = { Text(stringResource(R.string.fee_type)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(choosing) },
-            singleLine = true,
         )
         ExposedDropdownMenu(choosing, { choosing = false }) {
             for (type in types.filter { it.enabled }) {
-                DropdownMenuItem({ Text(type.name) }, {
+                DropdownMenuItem({ Text(isolate(type.name)) }, {
                     choosing = false
                     onChange(draft.withType(type))
                 })
@@ -116,6 +117,7 @@ internal fun FeeDialog(
     AlertDialog(
         onClose,
         { TextButton({ if (problem == null) onSave(draft) else refused = true }) { Text(stringResource(R.string.edit_save)) } },
+        Modifier.imePadding(),
         dismissButton = { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
         title = { Text(stringResource(R.string.fee_title)) },
         text = {
@@ -124,5 +126,6 @@ internal fun FeeDialog(
                 Modifier.verticalScroll(rememberScrollState()),
             )
         },
+        properties = DialogProperties(decorFitsSystemWindows = false), // or imePadding does nothing
     )
 }

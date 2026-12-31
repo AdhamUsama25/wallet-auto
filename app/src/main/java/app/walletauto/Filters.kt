@@ -2,7 +2,6 @@ package app.walletauto
 
 import android.icu.text.DateIntervalFormat
 import android.icu.util.DateInterval
-import android.text.BidiFormatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -39,7 +38,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.walletauto.data.CacheKind
 import app.walletauto.data.CardStatus
@@ -53,7 +51,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /** CARD-12: a status as the user sees it. */
@@ -86,9 +86,10 @@ data class CardFilter(
 data class FilteredCards(val cards: List<PendingCard>, val filter: CardFilter)
 
 /** Newest first. [states] are those of the screen, for when the user picked none of them. */
-fun WalletDao.cards(filter: CardFilter, states: List<CardState>): Flow<FilteredCards> {
-    val times = filter.dates?.let { (from, to) -> timesOf(from, to) }
-    return cards(
+@OptIn(ExperimentalCoroutinesApi::class)
+fun WalletDao.cards(filter: CardFilter, states: List<CardState>): Flow<FilteredCards> = clockChanges.flatMapLatest {
+    val times = filter.dates?.let { (from, to) -> timesOf(from, to) } // in the time zone of now
+    cards(
         statusesOf(filter.state?.let(::listOf) ?: states), filter.state?.ready, filter.account, filter.type,
         times?.first ?: Long.MIN_VALUE, times?.last ?: Long.MAX_VALUE,
     ).map { FilteredCards(it, filter) }
@@ -176,7 +177,7 @@ private fun <T : Any> ChoiceChip(
 @Composable
 private fun Chip(label: Int, value: String?, expanded: Boolean, onClick: () -> Unit) {
     val name = stringResource(label)
-    val shown = value?.let(BidiFormatter.getInstance()::unicodeWrap)
+    val shown = value?.let(::isolate)
     val description = if (shown == null) name else stringResource(R.string.card_detail, name, shown)
     FilterChip(
         value != null,
@@ -185,8 +186,6 @@ private fun Chip(label: Int, value: String?, expanded: Boolean, onClick: () -> U
             Text(
                 shown ?: name,
                 Modifier.widthIn(max = 200.dp).padding(vertical = 4.dp).semantics { contentDescription = description },
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
             )
         },
         Modifier.semantics { role = Role.DropdownList },
