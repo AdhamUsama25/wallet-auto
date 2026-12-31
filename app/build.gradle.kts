@@ -1,9 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+// The release key, see docs/RELEASE.md. The file is never committed. Without it the release APK is unsigned.
+val releaseKey = rootProject.file("keystore.properties").takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.reader().use(::load) } }
 
 android {
     namespace = "app.walletauto"
@@ -14,9 +20,25 @@ android {
         minSdk = 26
         // Stay on 36: targeting 37 delays OTP-like SMS by three hours (see SRS, Permissions).
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2 // one more for every APK that is given out
+        versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseKey != null) create("release") {
+            storeFile = file(releaseKey.getProperty("storeFile"))
+            keyAlias = releaseKey.getProperty("keyAlias")
+            storePassword = releaseKey.getProperty("password")
+            keyPassword = storePassword // keytool gives both the same one
+        }
+    }
+
+    buildTypes {
+        release {
+            // Code shrinking stays off: see docs/RELEASE.md.
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

@@ -8,8 +8,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.NetworkType
 import androidx.work.WorkManager
+import app.walletauto.data.CacheKind
 import app.walletauto.data.CardStatus
+import app.walletauto.data.Rule
+import app.walletauto.data.RuleOperator
 import app.walletauto.data.Sender
+import app.walletauto.data.WalletCacheItem
 import app.walletauto.data.WalletDatabase
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -178,6 +182,58 @@ class SyncWorkerTest {
             .inputStream.bufferedReader().use { it.readText() }
         assertTrue("the log can be read", end in log)
         for (secret in listOf("madeUpToken", "تحويل", "برقم مرجعي")) assertTrue(secret, secret !in log)
+    }
+
+    /** T6, T12, T15 to T20 and T22: from the bank's text to the record in Wallet. */
+    @Test
+    fun everyKindOfMessageIsRecordedWithItsOwnAmountAtTheTimeOfTheMessage() {
+        val bank = javaClass.classLoader!!.getResource("cib-messages.txt")!!.readText().lines().filter { it.isNotBlank() }
+            .chunked(2).associate { (id, text) -> id to text }
+        runBlocking {
+            db.dao().replaceWalletCache(
+                listOf(
+                    WalletCacheItem(CacheKind.ACCOUNT, "a1", "Everyday", "EGP"),
+                    WalletCacheItem(CacheKind.CATEGORY, "fees", "Charges, Fees"),
+                    WalletCacheItem(CacheKind.CATEGORY, "rides", "Rides"),
+                ),
+            )
+            db.dao().addRule(Rule(order = 0, operator = RuleOperator.CONTAINS, pattern = "sample rides", categoryId = "rides"))
+        }
+        val otherFee = FeeDraft(true, runBlocking { db.dao().feeTypesNow() }.single { it.name == "Other fee" }.id, "5.00")
+        var time = twoDaysAgo
+        /** What Wallet is sent for the message: amount, name, description and category of each record. */
+        fun record(text: String, fee: FeeDraft? = null): List<String> {
+            time += 60_000
+            val id = ingest(text, time)!!
+            assertTrue(runBlocking { acceptance.saveAndAccept(id, fee) { it } })
+            requests.clear()
+            assertEquals(false, send())
+            assertNull(status(id))
+            return JSONArray(requests.single()).objects().map {
+                assertEquals(Instant.ofEpochMilli(time).truncatedTo(ChronoUnit.SECONDS).toString(), it.getString("recordDate"))
+                listOf(amount(it), it.optString("counterParty"), it.optString("note"), it.optString("categoryId")).joinToString("|")
+            }
+        }
+
+        val transfer = bank.getValue("CIB_IPN_OUT").replace("1250.00", "20")
+        assertEquals("T15", listOf("-20.0||ref a1b2c3d4|", "-0.5|InstaPay|InstaPay fee · ref a1b2c3d4|fees"), record(transfer))
+        assertEquals("T6", listOf("3000.0|TEST SENDER NAME|ref e5f6a7b8|"), record(bank.getValue("CIB_IPN_IN")))
+        assertEquals("T16", listOf("-199.0|PAYMOBS Sample Store||"), record(bank.getValue("CIB_CC_PURCHASE")))
+        assertEquals("T17", listOf("-1000.0|SAMPLE ATM CAIRO||"), record(bank.getValue("CIB_ATM")))
+        assertEquals("T18", listOf("-60.0|SAMPLE GROCERY||"), record(bank.getValue("CIB_DEBIT_PURCHASE")))
+        assertEquals("T19", listOf("80.0|SAMPLE CAFE||"), record(bank.getValue("CIB_CC_REFUND")))
+        assertEquals("T20", listOf("15.0|Sample Rides||rides"), record(bank.getValue("CIB_DEBIT_REFUND")))
+        assertEquals(
+            "T22", listOf("-1000.0|SAMPLE ATM CAIRO||", "-5.0|Other fee|Other fee · SAMPLE ATM CAIRO|fees"),
+            record(bank.getValue("CIB_ATM"), otherFee),
+        )
+
+        requests.clear()
+        val rejected = ingest(bank.getValue("CIB_ATM"), time + 60_000)!!
+        runBlocking { acceptance.reject(rejected) }
+        assertEquals(false, send())
+        assertEquals("T12", emptyList<String>(), requests)
+        assertEquals("T12", 0, count("sms_message"))
     }
 
     /** T5 */
