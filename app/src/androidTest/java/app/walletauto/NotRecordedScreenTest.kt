@@ -60,7 +60,7 @@ class NotRecordedScreenTest {
         db = WalletDatabase.open(context, NAME)
         state = testSendState(context)
         store.save("madeUpToken0000000000004444")
-        rule.setContent { viewModel?.let { NotRecordedScreen({ route -> opened = route }, { opened = "review" }, it) } }
+        rule.setContent { viewModel?.let { NotRecordedScreen({ route -> opened = route }, viewModel = it) } }
     }
 
     @After

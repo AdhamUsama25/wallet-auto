@@ -83,7 +83,7 @@ class ReviewScreenTest {
         Settings(context).oldestFirst = false
         context.deleteDatabase(NAME)
         db = WalletDatabase.open(context, NAME)
-        rule.setContent { viewModel?.let { ReviewScreen({ opened = it }, cardToShow, { cardToShow = null }, it) } }
+        rule.setContent { viewModel?.let { ReviewScreen({ opened = it }, cardToShow, { cardToShow = null }, viewModel = it) } }
     }
 
     @After

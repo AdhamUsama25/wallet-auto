@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Wallet Auto</string>
     <string name="back">Back</string>
-    <string name="more">More</string>
     <string name="close">Close</string>
 
     <string name="review_title">Review</string>
@@ -295,7 +294,7 @@
     <string name="setup_token_refused">Wallet refused this token. To go on, replace it or test the connection.</string>
     <string name="setup_need_permission">To go on, allow Messages. Notifications are optional.</string>
     <string name="setup_need_sender">To go on, choose at least one sender and leave it switched on. If your bank is not in the list, open the app again after its next message.</string>
-    <string name="setup_optional">You can also do this later, from the menu.</string>
+    <string name="setup_optional">You can also do this later, in Settings.</string>
     <string name="setup_loading">Loading your accounts, categories and labels from Wallet…</string>
     <string name="setup_try_again">Try again</string>
     <string name="setup_fee_title">Fee category</string>
@@ -306,4 +305,25 @@
     <string name="import_why">If you have not recorded older transactions in Wallet yet, choose an earlier date, up to %s days back. Cards you already accepted or rejected do not come back, and a later date removes no cards.</string>
     <string name="import_choose">Choose a date</string>
     <string name="import_now">From now on</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_warning">Settings, something needs your attention</string>
+    <string name="senders_none_enabled">No sender is switched on, so no message becomes a card.</string>
+    <string name="lock_title">App lock</string>
+    <string name="lock_why">Asks for your fingerprint, face or screen lock each time you come back to the app, and hides it in recent apps. Screenshots are blocked too. Messages are still received and sent, and notifications still show the amount and merchant.</string>
+    <string name="lock_unavailable">Not available, because this phone has no PIN, pattern or password. Set one up first.</string>
+    <string name="lock_not_working">This phone no longer has a PIN, pattern or password, so the app opens without asking. The lock works again once you set one up.</string>
+    <string name="lock_set_up">Set up a screen lock</string>
+    <string name="lock_confirm">Confirm that it is you</string>
+    <string name="lock_locked">Wallet Auto is locked</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="instapay_title">InstaPay words</string>
+    <string name="instapay_why">If the app cannot read a bank message completely, but it has one of these words, the card says that it may be an InstaPay transfer. Upper and lower case make no difference.</string>
+    <string name="instapay_field">New word or phrase</string>
+    <string name="instapay_add">Add</string>
+    <string name="instapay_blank">Type a word or phrase.</string>
+    <string name="instapay_duplicate">This is already in the list.</string>
+    <string name="instapay_none">The list is empty, so no message is marked.</string>
+    <string name="instapay_restore">Restore the defaults</string>
+    <string name="instapay_mentioned">This message mentions InstaPay. If it is a transfer, tap Edit and choose InstaPay transfer out or in as the type.</string>
 </resources>

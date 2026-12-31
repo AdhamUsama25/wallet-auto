@@ -35,6 +35,9 @@ class TokenStore(context: Context, name: String) {
     /** True with [read] null means that the token was saved but its key is lost. */
     val exists get() = "token" in prefs
 
+    /** Why there is no token to use, as a string resource, or null if there is one. */
+    fun problem(): Int? = if (read() != null) null else if (exists) R.string.token_lost else R.string.token_missing
+
     /** Null if there is no token, or if it can no longer be decrypted: the user has to enter it again. */
     @Synchronized
     fun read(): String? = try {

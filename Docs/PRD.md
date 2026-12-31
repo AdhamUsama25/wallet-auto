@@ -65,7 +65,7 @@ A card that fails to record stays in the app until a retry succeeds or you delet
 | Not recorded | Cards that failed, with the reason, and cards waiting for a connection, with the same filters | Retry, resend all, edit, delete with confirmation |
 | Account links | Each Wallet account with the card and bank account numbers linked to it | Add, edit, move to another account, delete |
 | Rules | The merchant condition and what it adds | Add, reorder, test on earlier messages |
-| Settings | API token, senders, fee types and their categories, permissions | Edit, test the connection |
+| Settings | API token, permissions, senders, account links, rules, fee types and their categories, InstaPay markers, import start date and app lock, with a warning on each that needs action | Edit, test the connection, turn the lock on or off |
 
 ### First-time setup
 

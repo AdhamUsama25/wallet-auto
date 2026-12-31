@@ -9,7 +9,6 @@ import android.text.format.DateFormat.is24HourFormat
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -29,11 +28,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -140,6 +136,9 @@ class ReviewViewModel @Inject constructor(
         }
     }
 
+    /** The message does not say in a known way whether the money went out or came in, so the user chooses the type. */
+    fun mentionsInstaPay(message: String) = isInstaPay(message, settings.instaPayMarkers)
+
     fun show(filter: CardFilter) {
         savedState[FILTER] = filter
     }
@@ -171,6 +170,8 @@ fun ReviewScreen(
     /** Scrolled to and outlined once it is in the list, then reported with [onCardShown]. */
     cardToShow: Long? = null,
     onCardShown: () -> Unit = {},
+    /** Whether the settings have a warning. */
+    warn: Boolean = false,
     viewModel: ReviewViewModel = hiltViewModel(),
 ) {
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -217,11 +218,10 @@ fun ReviewScreen(
                         viewModel.reverseOrder()
                         list.requestScrollToItem(0)
                     }
-                    Menu(open)
                 },
             )
         },
-        bottomBar = { MainBar(notRecordedOpen = false, notRecorded) { open("notRecorded") } },
+        bottomBar = { MainBar("review", notRecorded, warn, open) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             paused?.let { PausedBanner(it) { open("token") } }
@@ -244,7 +244,12 @@ fun ReviewScreen(
                 ) {
                     items(cards, key = { it.card.id }) { item ->
                         val id = item.card.id
-                        CardItem(item, names, feeTypes, id == outlined, { if (id in recordedFees) AlreadyRecorded() }) { missing ->
+                        CardItem(item, names, feeTypes, id == outlined, {
+                            if (id in recordedFees) AlreadyRecorded()
+                            if (item.card.type == TransactionType.NOT_UNDERSTOOD && remember(item.body) { viewModel.mentionsInstaPay(item.body) }) {
+                                Text(stringResource(R.string.instapay_mentioned), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }) { missing ->
                             FlowRow(Modifier.align(Alignment.End)) {
                                 TextButton({ openCard = id }) { Text(stringResource(R.string.review_open_message)) }
                                 TextButton({ openFee = id }) {
@@ -317,32 +322,6 @@ internal fun PausedBanner(reason: PauseReason, onOpenToken: () -> Unit) = Card(
         Text(stringResource(R.string.paused_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(reason.message), style = MaterialTheme.typography.bodyMedium)
         TextButton(onOpenToken, Modifier.align(Alignment.End)) { Text(stringResource(R.string.paused_open_token)) }
-    }
-}
-
-/** The Settings screen (task 029) takes this over. */
-@Composable
-private fun Menu(open: (route: String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton({ expanded = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
-        DropdownMenu(expanded, { expanded = false }) {
-            val screens = listOf(
-                "permissions" to R.string.permissions_title,
-                "senders" to R.string.senders_title,
-                "links" to R.string.links_title,
-                "rules" to R.string.rules_title,
-                "fees" to R.string.fee_types_title,
-                "token" to R.string.token_title,
-                "importStart" to R.string.import_title,
-            )
-            for ((route, title) in screens) {
-                DropdownMenuItem({ Text(stringResource(title)) }, {
-                    expanded = false
-                    open(route)
-                })
-            }
-        }
     }
 }
 

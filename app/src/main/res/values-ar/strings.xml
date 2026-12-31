@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Wallet Auto</string>
     <string name="back">رجوع</string>
-    <string name="more">المزيد</string>
     <string name="close">إغلاق</string>
 
     <string name="review_title">المراجعة</string>
@@ -295,7 +294,7 @@
     <string name="setup_token_refused">رفض Wallet هذا الرمز. للمتابعة، استبدله أو اختبر الاتصال.</string>
     <string name="setup_need_permission">للمتابعة، اسمح بالرسائل. الإشعارات اختيارية.</string>
     <string name="setup_need_sender">للمتابعة، اختر مرسلًا واحدًا على الأقل واتركه مفعّلًا. إذا لم تجد بنكك في القائمة، فافتح التطبيق مرة أخرى بعد وصول رسالته التالية.</string>
-    <string name="setup_optional">يمكنك أيضًا فعل ذلك لاحقًا من القائمة.</string>
+    <string name="setup_optional">يمكنك أيضًا فعل ذلك لاحقًا من الإعدادات.</string>
     <string name="setup_loading">جارٍ تحميل حساباتك وتصنيفاتك ووسومك من Wallet…</string>
     <string name="setup_try_again">إعادة المحاولة</string>
     <string name="setup_fee_title">تصنيف الرسوم</string>
@@ -306,4 +305,25 @@
     <string name="import_why">إذا لم تسجّل معاملات أقدم في Wallet بعد، فاختر تاريخًا أسبق، حتى %s يومًا مضت. البطاقات التي قبلتها أو رفضتها لا تعود، والتاريخ الأحدث لا يحذف أي بطاقة.</string>
     <string name="import_choose">اختيار تاريخ</string>
     <string name="import_now">من الآن فصاعدًا</string>
+
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_warning">الإعدادات، يوجد ما يحتاج إلى انتباهك</string>
+    <string name="senders_none_enabled">لا يوجد مرسل مفعّل، فلن تتحول أي رسالة إلى بطاقة.</string>
+    <string name="lock_title">قفل التطبيق</string>
+    <string name="lock_why">يطلب بصمتك أو وجهك أو قفل الشاشة في كل مرة تعود فيها إلى التطبيق، ويخفي محتواه في التطبيقات الأخيرة. ويمنع أيضًا لقطات الشاشة. يستمر استقبال الرسائل والإرسال، وتظل الإشعارات تعرض المبلغ والتاجر.</string>
+    <string name="lock_unavailable">غير متاح، لأن هذا الهاتف ليس له رقم PIN أو نقش أو كلمة مرور. اضبط قفلًا للشاشة أولًا.</string>
+    <string name="lock_not_working">لم يعد لهذا الهاتف رقم PIN أو نقش أو كلمة مرور، لذلك يُفتح التطبيق دون سؤال. يعود القفل إلى العمل بعد ضبط قفل للشاشة.</string>
+    <string name="lock_set_up">ضبط قفل الشاشة</string>
+    <string name="lock_confirm">أكّد هويتك</string>
+    <string name="lock_locked">تطبيق Wallet Auto مقفل</string>
+    <string name="lock_unlock">فتح القفل</string>
+    <string name="instapay_title">كلمات إنستاباي</string>
+    <string name="instapay_why">إذا لم يتمكن التطبيق من قراءة رسالة البنك بالكامل، وكانت فيها إحدى هذه الكلمات، تذكر البطاقة أنها قد تكون تحويل إنستاباي. لا فرق بين الحروف اللاتينية الكبيرة والصغيرة.</string>
+    <string name="instapay_field">كلمة أو عبارة جديدة</string>
+    <string name="instapay_add">إضافة</string>
+    <string name="instapay_blank">اكتب كلمة أو عبارة.</string>
+    <string name="instapay_duplicate">موجودة في القائمة بالفعل.</string>
+    <string name="instapay_none">القائمة فارغة، فلن تُميَّز أي رسالة.</string>
+    <string name="instapay_restore">استعادة الكلمات الافتراضية</string>
+    <string name="instapay_mentioned">تذكر هذه الرسالة إنستاباي. إذا كانت تحويلًا، فاضغط على تعديل واختر النوع: تحويل إنستاباي صادر أو وارد.</string>
 </resources>

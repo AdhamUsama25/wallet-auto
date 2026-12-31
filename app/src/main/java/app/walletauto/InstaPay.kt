@@ -16,6 +16,11 @@ class Settings @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getStringSet("instapay_markers", null)?.toSet() ?: DEFAULT_INSTAPAY_MARKERS
         set(value) = prefs.edit { putStringSet("instapay_markers", value) }
 
+    /** NFR-5. Only [AppLock] changes it. Written before returning, or the app could start unlocked after a crash. */
+    var lockOn: Boolean
+        get() = prefs.getBoolean("lock", false)
+        set(value) = prefs.edit(commit = true) { putBoolean("lock", value) }
+
     /** The order of the review cards. */
     var oldestFirst: Boolean
         get() = prefs.getBoolean("oldest_first", false)

@@ -121,7 +121,7 @@ class SetupViewModel @Inject constructor(
     }
 }
 
-/** Puts a title, the reason for waiting and the buttons around the screens that the menu opens too. */
+/** Puts a title, the reason for waiting and the buttons around the screens that the settings open too. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetupScreen(
@@ -290,7 +290,7 @@ class ImportStartViewModel @Inject constructor(
     }
 }
 
-/** Only the body, for the wizard and the menu. */
+/** Only the body, for the wizard and the settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportStartScreen(modifier: Modifier = Modifier, viewModel: ImportStartViewModel = hiltViewModel()) {

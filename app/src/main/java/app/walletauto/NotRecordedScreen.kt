@@ -135,9 +135,10 @@ class NotRecordedViewModel @Inject constructor(
 
     private fun blockedNow(): Blocked? {
         val wait = sendState.waitLeft()
+        val tokenProblem = tokens.problem()
         return when {
             sendState.paused.value != null -> Blocked(R.string.blocked_paused)
-            tokens.read() == null -> Blocked(if (tokens.exists) R.string.token_lost else R.string.token_missing)
+            tokenProblem != null -> Blocked(tokenProblem)
             wait.isPositive() -> Blocked(R.string.blocked_wait, wait.inWholeMinutes + 1)
             else -> null
         }
@@ -188,7 +189,8 @@ class NotRecordedViewModel @Inject constructor(
 @Composable
 fun NotRecordedScreen(
     open: (route: String) -> Unit,
-    onReview: () -> Unit,
+    /** Whether the settings have a warning. */
+    warn: Boolean = false,
     viewModel: NotRecordedViewModel = hiltViewModel(),
 ) {
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -219,7 +221,7 @@ fun NotRecordedScreen(
                 },
             )
         },
-        bottomBar = { MainBar(notRecordedOpen = true, count, onReview) },
+        bottomBar = { MainBar("notRecorded", count, warn, open) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             paused?.let { PausedBanner(it) { open("token") } }
@@ -297,31 +299,32 @@ fun NotRecordedScreen(
     }
 }
 
-/** The two main screens, with how many accepted cards are not in Wallet. Task 029 adds the settings. */
+/** The three main screens, with how many accepted cards are not in Wallet and whether the settings [warn]. */
 @Composable
-internal fun MainBar(notRecordedOpen: Boolean, notRecorded: Int, onOpenOther: () -> Unit) = NavigationBar {
-    NavigationBarItem(
-        !notRecordedOpen,
-        { if (notRecordedOpen) onOpenOther() },
-        { Icon(painterResource(R.drawable.ic_card), null) },
-        label = { Text(stringResource(R.string.review_title)) },
+internal fun MainBar(current: String, notRecorded: Int, warn: Boolean, open: (route: String) -> Unit) = NavigationBar {
+    @Composable
+    fun Item(route: String, icon: Int, title: Int, badge: (@Composable () -> Unit)?, description: String) =
+        NavigationBarItem(
+            route == current,
+            { if (route != current) open(route) },
+            { BadgedBox({ badge?.invoke() }) { Icon(painterResource(icon), null) } },
+            label = {
+                // Here, because a screen reader is not told about the icon of an item with a label.
+                Text(
+                    stringResource(title),
+                    if (badge != null) Modifier.semantics { contentDescription = description } else Modifier,
+                )
+            },
+        )
+    Item("review", R.drawable.ic_card, R.string.review_title, null, "")
+    Item(
+        "notRecorded", R.drawable.ic_not_recorded, R.string.not_recorded_title,
+        if (notRecorded > 0) ({ Badge { Text(notRecorded.toString()) } }) else null,
+        stringResource(R.string.not_recorded_count, notRecorded.toString()),
     )
-    NavigationBarItem(
-        notRecordedOpen,
-        { if (!notRecordedOpen) onOpenOther() },
-        {
-            BadgedBox({ if (notRecorded > 0) Badge { Text(notRecorded.toString()) } }) {
-                Icon(painterResource(R.drawable.ic_not_recorded), null)
-            }
-        },
-        label = {
-            // Here, because a screen reader is not told about the icon of an item with a label.
-            val description = stringResource(R.string.not_recorded_count, notRecorded.toString())
-            Text(
-                stringResource(R.string.not_recorded_title),
-                if (notRecorded > 0) Modifier.semantics { contentDescription = description } else Modifier,
-            )
-        },
+    Item(
+        "settings", R.drawable.ic_settings, R.string.settings_title,
+        if (warn) ({ Badge() }) else null, stringResource(R.string.settings_warning),
     )
 }
 
