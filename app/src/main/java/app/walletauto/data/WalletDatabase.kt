@@ -1,6 +1,7 @@
 package app.walletauto.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
@@ -41,6 +42,18 @@ import org.json.JSONArray
 @TypeConverters(Converters::class)
 abstract class WalletDatabase : RoomDatabase() {
     abstract fun dao(): WalletDao
+
+    /**
+     * Runs for as long as the app does, and rewrites the file after each deleted card (NFR-4). SQLite overwrites a deleted
+     * row, but not a copy that stayed behind when it moved the row to another page earlier. Also at the start, for a
+     * card that was deleted just before the app was killed.
+     */
+    suspend fun dropDeletedText() = invalidationTracker.createFlow("processed_fingerprint").collect {
+        try {
+            openHelper.writableDatabase.execSQL("VACUUM")
+        } catch (_: SQLiteException) { // for example a full disk: again after the next one
+        }
+    }
 
     companion object {
         /**

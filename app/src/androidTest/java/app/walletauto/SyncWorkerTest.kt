@@ -1,6 +1,8 @@
 package app.walletauto
 
 import android.content.Context
+import android.os.Process
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -154,6 +156,28 @@ class SyncWorkerTest {
         assertNull(ingest(transfer(0), twoDaysAgo))
         assertEquals(false, send())
         assertEquals(1, requests.size)
+    }
+
+    /** NFR-2 and NFR-3, for each kind of answer. */
+    @Test
+    fun theTokenAndTheMessageAreNeverLoggedAndTheTextIsNeverSent() {
+        val answers = listOf<(JSONArray) -> Pair<Int, String>>(
+            ::createAll, ::refuse, { 500 to "" }, { 200 to "no JSON" }, { throw SocketTimeoutException("timeout") }, { 401 to "" },
+        )
+        for (answer in answers) {
+            wallet = answer
+            accepted()
+            send()
+        }
+        assertTrue(tokens.all { it == "Bearer madeUpToken0000000000004444" })
+        assertTrue(requests.none { "تحويل" in it || "1111" in it })
+
+        val end = "end of the log ${System.nanoTime()}"
+        Log.i("SyncWorkerTest", end)
+        val log = ProcessBuilder("logcat", "-d", "--pid=${Process.myPid()}").redirectErrorStream(true).start()
+            .inputStream.bufferedReader().use { it.readText() }
+        assertTrue("the log can be read", end in log)
+        for (secret in listOf("madeUpToken", "تحويل", "برقم مرجعي")) assertTrue(secret, secret !in log)
     }
 
     /** T5 */

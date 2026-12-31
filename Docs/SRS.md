@@ -346,7 +346,7 @@ Publishing on Google Play remains possible later: budget apps are [among the exc
 | NFR-1 | The API token is encrypted with AES-GCM, using a key held in the Android Keystore. It is never shown in full after saving. |
 | NFR-2 | The token and message text never appear in logs, backups or the export file. |
 | NFR-3 | The only external connection is `rest.budgetbakers.com` over HTTPS. The original message text never leaves the phone. |
-| NFR-4 | The app keeps no history of recorded or rejected cards, nor their message text. Only fingerprints remain, for 30 days. |
+| NFR-4 | The app keeps no history of recorded or rejected cards, nor their message text. Only fingerprints remain, for 30 days. After each deleted card the database file is rewritten, so that no copy of the text stays in its unused space. |
 | NFR-5 | An optional biometric lock when the app opens, off by default, with the phone’s screen lock as a fallback. The app locks each time it leaves the screen, and turning the lock on or off needs an unlock too. While it is on, the content is hidden in the recent apps view and screenshots are blocked. Without a screen lock on the phone there is nothing to ask for: the option cannot be turned on, and if the screen lock was removed later, the app opens and the settings say so. Receiving, scanning, sending and notifications (CARD-7) do not change. |
 | NFR-6 | A message is parsed within 500 milliseconds, and the review screen opens within 2 seconds with 1,000 cards. |
 | NFR-7 | No card or acceptance is lost when the app closes or the phone restarts. |

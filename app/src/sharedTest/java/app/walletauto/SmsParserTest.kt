@@ -3,6 +3,8 @@ package app.walletauto
 import app.walletauto.data.TransactionType
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.measureTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,6 +36,16 @@ class SmsParserTest {
         expected.forEach { assertEquals(listOf(it), parser.matches("CIB", normalize(messages.getValue(it.templateId)))) }
         // Through the exclusions too, including the refund that ends with "Please try again".
         expected.forEach { assertEquals(it, parser.parse("CIB", messages.getValue(it.templateId))) }
+    }
+
+    /** NFR-6, with loading the templates, and with texts of ten parts that make a pattern try the most. */
+    @Test
+    fun parsesEveryMessageWithin500Milliseconds() {
+        val hard = listOf("EGP ", "1", "1,1.", "جم 5 ", "رسوم ", "EGP 5 at ", "ABC 1.1 ", " ").map { it.repeat(700).take(700) }
+        for (text in messages.values + hard + hard.flatMap { listOf("$it EGP 5.00", "${messages.getValue("CIB_IPN_OUT").dropLast(9)}$it") }) {
+            val time = measureTime { SmsParser(resource("templates.json")).parse("CIB", text) }
+            assertTrue("$time for ${text.take(20)}", time < 500.milliseconds)
+        }
     }
 
     /** T15 uses an amount of 20. T16 to T20 are the messages above. */

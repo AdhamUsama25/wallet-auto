@@ -394,16 +394,17 @@ class EditCardScreenTest {
 
     @Test
     fun aDeletedOrAcceptedCardIsNotBroughtBack() {
+        // First, because a change just before the end would make the screen read a database that is being closed.
+        val queued = add("queued") { it.copy(status = CardStatus.QUEUED) }
+        assertEquals(false, runBlocking { db.dao().editPendingCard(queued) { it.copy(note = "x") } })
+        assertNull(runBlocking { db.dao().card(queued) }?.note)
+
         show()
         type(R.string.edit_amount, "9")
         runBlocking { db.dao().deleteCard(cardId, SENT) }
         rule.waitUntilExactlyOneExists(hasText(text(R.string.edit_gone)), 5_000)
         assertEquals(false, runBlocking { db.dao().editPendingCard(cardId) { it.copy(note = "x") } })
         assertNull(card())
-
-        val queued = add("queued") { it.copy(status = CardStatus.QUEUED) }
-        assertEquals(false, runBlocking { db.dao().editPendingCard(queued) { it.copy(note = "x") } })
-        assertNull(runBlocking { db.dao().card(queued) }?.note)
     }
 
     /** T7. The button says why it is off. */

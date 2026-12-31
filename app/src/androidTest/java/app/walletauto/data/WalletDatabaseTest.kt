@@ -4,13 +4,19 @@ import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import java.math.BigDecimal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -100,6 +106,40 @@ class WalletDatabaseTest {
 
         dao.replaceWalletCache(listOf(WalletCacheItem(CacheKind.ACCOUNT, "a3", "Cash")))
         assertEquals(listOf("a3"), dao.choices(CacheKind.ACCOUNT).first().map { it.id })
+    }
+
+    /**
+     * The bytes of the files, because a query does not show what SQLite leaves in unused space. With `secure_delete`,
+     * which Android turns on, only about one card in 300 leaves something, so it is off here.
+     */
+    @Test
+    fun deletedTextIsNotLeftInTheFiles() = runBlocking {
+        pragma("secure_delete = OFF")
+        val ids = (100..130).associateWith { n ->
+            val smsId = dao.insert(message("a$n").copy(body = "body<$n>"))
+            dao.insert(card(smsId).copy(merchant = "shop<$n>", note = "note<$n>")).also {
+                dao.insert(OutboxItem(cardId = it, kind = OutboxKind.MAIN, payload = "payload<$n>"))
+            }
+        }
+        fun found(): List<Int> {
+            val text = listOf("", "-journal", "-wal", "-shm").map { File(context.getDatabasePath(NAME).path + it) }
+                .filter { it.exists() }.joinToString("") { it.readText(Charsets.ISO_8859_1) }
+            return ids.keys.filter { "<$it>" in text }
+        }
+        val kept = listOf(100, 115, 130)
+        dao.inTransaction { for ((n, id) in ids) if (n !in kept) dao.deleteCard(id, now = 1) }
+        assertNotEquals("Nothing was left, so this test proves nothing", kept, found())
+
+        val cleaning = launch(Dispatchers.IO) { db.dropDeletedText() }
+        try {
+            withTimeoutOrNull(10_000) { while (found() != kept) delay(50) }
+            assertEquals(kept, found())
+            dao.deleteCard(ids.getValue(115), now = 1)
+            withTimeoutOrNull(10_000) { while (115 in found()) delay(50) }
+            assertEquals(listOf(100, 130), found())
+        } finally {
+            cleaning.cancel()
+        }
     }
 
     @Test
